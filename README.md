@@ -4,7 +4,7 @@ Turn ordinary CSV spreadsheets into explorable 3D cities. Every building is a ro
 
 Everything runs in your browser. No backend, database, account, API key, telemetry or LLM — your file is never uploaded. Fonts are bundled, so the deployed app makes no third-party requests.
 
-> Status: MVP. Not deployed by this repository; see [Deploying](#deploying-for-free).
+> Status: MVP. Live at https://unflatten.pages.dev (Cloudflare Pages, direct upload — see [Deploying](#deploying-for-free)).
 
 ## Setup
 ```bash
@@ -75,4 +75,11 @@ The build is a static folder (`dist/`, relative asset paths), so any static host
 - **Cloudflare Pages** – connect the repo; build command `npm run build`, output `dist`. A web search on 2026‑12‑11 reported the Free plan as unlimited static bandwidth, 500 builds/month, 20,000 files/site and 25 MiB max per file.
 - **Vercel (Hobby)** – import the repo; framework preset *Vite*. Hobby is restricted to non-commercial personal use per Vercel’s fair-use guidelines.
 
-Those figures came from search summaries, not from the providers’ pages directly — **re-check the current limits pages before deploying.** This repo has not been deployed.
+Those figures came from search summaries, not from the providers’ pages directly — **re-check the current limits pages before relying on them.**
+
+The current production site was deployed by direct upload (not Git-connected):
+```bash
+npm run build
+npx wrangler pages deploy dist --project-name unflatten --branch main
+```
+Wrangler 4.30 was used because newer releases need Node ≥ 22.19. To redeploy automatically on every push, connect the GitHub repo to the Pages project in the Cloudflare dashboard.

@@ -35,7 +35,7 @@
 - WebGL context-loss handler is coded but not exercised. (WebGL-unavailable fallback *was* verified: Chrome with WebGL disabled → landing/workspace show a message, table + row selection + detail still work, no errors.)
 - Reduced-motion branch verified by code reading only.
 - Rooftop category markers added (post-MVP polish); verified visually at close range only, not at 5,000-building scale.
-- Not deployed. No claim of a live URL.
+- Deployed to Cloudflare Pages (direct upload) at https://unflatten.pages.dev on 2026-12-11. Verified in Chrome against the live URL: demo loads, WebGL canvas renders with rooftop markers, 0 console errors, 0 third-party requests. Not Git-connected: redeploy manually (see README). Free-plan limits not re-verified against Cloudflare's own docs.
 
 ## Blockers
 None.
