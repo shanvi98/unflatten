@@ -82,6 +82,11 @@ export interface Mapping {
   negatives: 'absolute' | 'exclude'
   /** How records with a missing height value are shown. */
   missing: 'plot' | 'hide'
+  /**
+   * Optional relationship data: each row is a link from the building labelled by `source`
+   * to the one labelled by `target`. Never inferred — only drawn when the user maps it.
+   */
+  link: { source: string | null; target: string | null; weight: string | null }
 }
 
 export interface Building {
@@ -105,6 +110,26 @@ export interface Building {
   symbol: string
   x: number
   z: number
+}
+
+export interface Link {
+  from: number
+  to: number
+  /** Sum of the weight column (or row count) over every row with this from→to pair. */
+  weight: number
+  rows: number
+}
+
+export interface LinkInfo {
+  title: string
+  /** True when the weight is a row count rather than a mapped column. */
+  isCount: boolean
+  format: ValueFormat
+  max: number
+  total: number
+  shown: number
+  unresolved: number
+  ignored: number
 }
 
 export interface District {
@@ -148,7 +173,7 @@ export interface ColorLegend {
 
 export interface Notice {
   level: 'info' | 'warn'
-  code: 'sampled' | 'excluded-negative' | 'missing-height' | 'aggregated' | 'collapsed-categories' | 'uniform-height' | 'other-bucket'
+  code: 'sampled' | 'links' | 'excluded-negative' | 'missing-height' | 'aggregated' | 'collapsed-categories' | 'uniform-height' | 'other-bucket'
   message: string
 }
 
@@ -158,6 +183,9 @@ export interface CityModel {
   height: HeightLegend
   color: ColorLegend
   notices: Notice[]
+  /** Relationship links; empty unless the user mapped link columns. */
+  links: Link[]
+  linkInfo: LinkInfo | null
   /** Plain-language explanations of encodings, for the legend. */
   explanations: string[]
   /** Outer extent of the layout, for cameras. */

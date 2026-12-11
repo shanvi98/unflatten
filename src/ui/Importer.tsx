@@ -76,12 +76,12 @@ export function Importer({ error, pending, onFile, onBuild, onBack, onDemo }: Pr
           if (f) onFile(f)
         }}
       >
-        <p><strong>Drop a CSV here</strong> or</p>
+        <p><strong>Drop a CSV or JSON file here</strong> or</p>
         <button className="btn" onClick={() => input.current?.click()}>Choose a file</button>
         <input
           ref={input}
           type="file"
-          accept=".csv,.tsv,.txt,text/csv,text/plain"
+          accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,text/csv,text/plain,application/json"
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0]
@@ -89,7 +89,7 @@ export function Importer({ error, pending, onFile, onBuild, onBack, onDemo }: Pr
             e.target.value = ''
           }}
         />
-        <p className="muted small">Quoted fields, missing values, currency, percentages and common date formats are understood.</p>
+        <p className="muted small">Quoted fields, missing values, currency, percentages and common date formats are understood. JSON can be an array of records, an object holding one, or JSON Lines.</p>
       </div>
 
       {error && (
@@ -128,7 +128,7 @@ export function Importer({ error, pending, onFile, onBuild, onBack, onDemo }: Pr
             </table>
           </div>
           <div className="actions">
-            <button className="btn primary" onClick={() => onBuild(overrides)}>Build the city →</button>
+            <button className="btn primary" onClick={() => onBuild(overrides)}>Build the world →</button>
           </div>
         </section>
       )}

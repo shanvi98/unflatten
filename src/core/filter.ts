@@ -1,4 +1,5 @@
 import type { CityModel, Table } from './types'
+import { buildTimeline, timeMask, type TimeSpec } from './timeline'
 
 export interface Filters {
   query: string
@@ -8,12 +9,14 @@ export interface Filters {
   hiddenDistricts: number[]
   /** Inclusive range on the signed height value; null = no range. */
   range: [number, number] | null
+  /** Time-series playback position; null = timeline off. */
+  time: TimeSpec | null
 }
 
-export const NO_FILTERS: Filters = { query: '', hiddenColors: [], hiddenDistricts: [], range: null }
+export const NO_FILTERS: Filters = { query: '', hiddenColors: [], hiddenDistricts: [], range: null, time: null }
 
 export function isFiltering(f: Filters): boolean {
-  return f.query.trim() !== '' || f.hiddenColors.length > 0 || f.hiddenDistricts.length > 0 || f.range !== null
+  return f.query.trim() !== '' || f.hiddenColors.length > 0 || f.hiddenDistricts.length > 0 || f.range !== null || f.time !== null
 }
 
 const haystacks = new WeakMap<CityModel, string[]>()
@@ -38,7 +41,10 @@ export function applyFilters(model: CityModel, table: Table, f: Filters): boolea
   const hay = q ? haystackFor(model, table) : null
   const hc = new Set(f.hiddenColors)
   const hd = new Set(f.hiddenDistricts)
+  const tl = f.time ? buildTimeline(table, f.time.column, model.stats.aggregated ? 'grouped' : null) : null
+  const tm = f.time && tl ? timeMask(model, table, tl, f.time) : null
   return model.buildings.map((b, i) => {
+    if (tm && !tm[i]) return false
     if (hay && !hay[i].includes(q)) return false
     if (hc.size && hc.has(b.colorKey)) return false
     if (hd.size && hd.has(b.district)) return false

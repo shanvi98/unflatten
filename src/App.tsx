@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { parseCsv, validateFileMeta } from './core/parse'
+import { parseAny, parseCsv, validateFileMeta } from './core/parse'
+import { decodeShare, type ProjectFile } from './core/project'
 import type { ColumnType, RawTable } from './core/types'
 import { SAMPLES, type SampleDataset } from './core/samples'
 import { Importer } from './ui/Importer'
@@ -9,13 +10,31 @@ import { Workspace } from './ui/Workspace'
 type Stage =
   | { kind: 'landing' }
   | { kind: 'import' }
-  | { kind: 'workspace'; raw: RawTable; sample: boolean; overrides: Record<string, ColumnType>; session: number }
+  | {
+      kind: 'workspace'
+      raw: RawTable
+      sample: boolean
+      sampleId: string | null
+      overrides: Record<string, ColumnType>
+      project: Pick<ProjectFile, 'world' | 'view' | 'mapping'> | null
+      session: number
+    }
+
+/** A #share= link opens one of the built-in synthetic samples with someone's settings. It never carries data. */
+function stageFromHash(): Stage {
+  const link = decodeShare(window.location.hash)
+  if (!link) return { kind: 'landing' }
+  const sample = SAMPLES.find((s) => s.id === link.sample)
+  const res = sample ? parseCsv(sample.csv(), sample.fileName) : null
+  if (!sample || !res || !res.ok) return { kind: 'landing' }
+  return { kind: 'workspace', raw: res.table, sample: true, sampleId: sample.id, overrides: {}, project: { world: link.world, view: link.view, mapping: link.mapping }, session: 1 }
+}
 
 export default function App() {
-  const [stage, setStage] = useState<Stage>({ kind: 'landing' })
+  const [stage, setStage] = useState<Stage>(stageFromHash)
   const [pending, setPending] = useState<{ raw: RawTable; warnings: string[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [session, setSession] = useState(0)
+  const [session, setSession] = useState(1)
 
   const toImport = useCallback(() => { setError(null); setPending(null); setStage({ kind: 'import' }) }, [])
 
@@ -25,7 +44,7 @@ export default function App() {
     const metaError = validateFileMeta(file.name, file.size)
     if (metaError) return setError(metaError)
     try {
-      const res = parseCsv(await file.text(), file.name)
+      const res = parseAny(await file.text(), file.name)
       if (!res.ok) return setError(res.error)
       setError(null)
       setPending({ raw: res.table, warnings: res.warnings })
@@ -38,7 +57,7 @@ export default function App() {
     const res = parseCsv(s.csv(), s.fileName)
     if (!res.ok) return
     setSession((n) => n + 1)
-    setStage({ kind: 'workspace', raw: res.table, sample: true, overrides: {}, session: session + 1 })
+    setStage({ kind: 'workspace', raw: res.table, sample: true, sampleId: s.id, overrides: {}, project: null, session: session + 1 })
   }, [session])
 
   // Allow dropping a CSV anywhere on the landing page.
@@ -57,7 +76,18 @@ export default function App() {
   }, [stage.kind, readFile])
 
   if (stage.kind === 'workspace')
-    return <Workspace key={stage.session} raw={stage.raw} sample={stage.sample} initialOverrides={stage.overrides} onExit={() => setStage({ kind: 'landing' })} />
+    return <Workspace
+      key={stage.session}
+      raw={stage.raw}
+      sample={stage.sample}
+      sampleId={stage.sampleId}
+      initialOverrides={stage.overrides}
+      initialProject={stage.project}
+      onExit={() => {
+        if (window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search)
+        setStage({ kind: 'landing' })
+      }}
+    />
   if (stage.kind === 'import')
     return (
       <Importer
@@ -69,7 +99,7 @@ export default function App() {
         onBuild={(overrides) => {
           if (!pending) return
           setSession((n) => n + 1)
-          setStage({ kind: 'workspace', raw: pending.raw, sample: false, overrides, session: session + 1 })
+          setStage({ kind: 'workspace', raw: pending.raw, sample: false, sampleId: null, overrides, project: null, session: session + 1 })
         }}
       />
     )

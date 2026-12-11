@@ -4,7 +4,7 @@ Turn ordinary CSV spreadsheets into explorable 3D cities. Every building is a ro
 
 Everything runs in your browser. No backend, database, account, API key, telemetry or LLM — your file is never uploaded. Fonts are bundled, so the deployed app makes no third-party requests.
 
-> Status: MVP. Live at https://unflatten.pages.dev (Cloudflare Pages, direct upload — see [Deploying](#deploying-for-free)).
+> Status: MVP and all later phases built, except AI-assisted recommendations (deliberately not built — see [Not built](#not-built-on-purpose)). The live site at https://unflatten.pages.dev is a direct-upload snapshot and may be older than this repo — see [Deploying](#deploying-for-free).
 
 ## Setup
 ```bash
@@ -16,11 +16,13 @@ npm run preview    # serve the production build
 Node 20+ recommended (developed on Node 22).
 
 ## Using it
-1. **Try a demo** (three synthetic datasets, labelled *Sample data*) or **Upload CSV** (drop or choose a file).
+1. **Try a demo** (three synthetic datasets, labelled *Sample data*) or **Upload** a CSV or JSON file (drop or choose it).
 2. For uploads, review the preview and detected column types; fix any that are wrong.
 3. Adjust **Mapping** on the left. Hover for a tooltip, click a building (or table row) for all original values, use **Filter** and the search box, switch **World / Table**.
 4. Camera: drag = orbit, right-drag/two-finger = pan, wheel/pinch = zoom. Views: Perspective, Isometric and Plan (orthographic, for fair comparison). Ruler beside the city shows exact heights.
-5. Keyboard (focus the 3D area): `← →` step through buildings, `F` focus, `R` reset, `+ −` zoom, `1 2 3` views, `Esc` clear.
+5. Pick a **World** (City, Warehouse, Data center, Garden, Galaxy). Same data, same mapping, same legend; only the shapes change.
+6. **Save & export** (top right): save/load settings, export a PNG or standalone HTML, or share a sample.
+7. Keyboard (focus the 3D area): `← →` step through buildings, `F` focus, `R` reset, `+ −` zoom, `1 2 3` views, `Esc` clear.
 
 ## Architecture
 ```
@@ -30,12 +32,18 @@ src/core/   pure TypeScript, no React/Three — unit tested
   profile.ts  per-column stats (range, cardinality, missing, negatives, sequential-id)
   mapping.ts  Mapping defaults, deterministic recommendation, sanitising
   model.ts    Mapping + Table → CityModel (aggregate, scale, color, layout, legend, notices)
-  filter.ts   one visibility mask shared by scene and table
+  json.ts     JSON / JSON Lines → the same RawTable CSV produces
+  filter.ts   one visibility mask shared by scene and table (search, legend, district, range, time)
+  timeline.ts time-series steps over a date column
+  worlds.ts   the five worlds (names, nouns, dark/light)
+  project.ts  save/load settings (never rows), browser storage, share-link encoding
+  describe.ts plain-language mapping summary used by exports
   samples.ts  seeded synthetic datasets
-src/world/  React Three Fiber: instanced buildings, ground, ruler, labels, camera rig
-src/ui/     landing, importer, workspace, mapping, legend, detail, table
+src/world/  React Three Fiber: per-world parts (Buildings), themes, links, ground, ruler, labels, camera rig
+src/export/ PNG composer (scene + legend) and the standalone HTML exporter with its dependency-free viewer
+src/ui/     landing, importer, workspace, mapping, legend, detail, table, timeline, save/export menu
 ```
-The renderer receives only a `CityModel`; the mapping engine knows nothing about Three.js. Future worlds (warehouse, galaxy…) can reuse `core/` unchanged.
+The renderer receives only a `CityModel`; the mapping engine knows nothing about Three.js. Every world reuses `core/` unchanged: a world is a list of instanced parts (`makeParts` in `src/world/Buildings.tsx`) plus a theme (`src/world/themes.ts`). Dark worlds ask the model for a brighter palette so colors stay distinguishable, and the legend matches.
 
 Rendering: one `InstancedMesh` for buildings, one for hatched missing-value plots, one for ▼ caps, and one per category for rooftop markers. Floor-band shading uses constant world-space pitch (doubles as a measuring cue). Animations only run while something is moving (`frameloop="demand"`); reduced-motion snaps instantly. Geometries, materials and textures are disposed on unmount.
 
@@ -48,6 +56,9 @@ Rendering: one `InstancedMesh` for buildings, one for hatched missing-value plot
 - **Districts** – clusters buildings by a column. Position only; it does not claim a relationship. Streets and pads are decorative.
 - **Group into buildings by** – explicit aggregation: one building per distinct value; height = sum / average / median / min / max / row count; color = mean (numeric) or most common (category).
 - **Units** – `$ ₹ € £ ¥`, `%`, and `k/m/b` suffixes are parsed; `$`/`%` are kept as display prefix/suffix. Percent values stay as written (45% → 45).
+- **Worlds** – City (towers), Warehouse (crates on pallets), Data center (racks with a colour light bar), Garden (stem + bloom; height is read to the bloom centre), Galaxy (stars lifted above a disc). In every world the top of the shape is the value, the zero baseline and ruler are unchanged, and the same symbols appear on top.
+- **Relationships (optional)** – map a *From* and *To* column (and optionally a numeric weight) and each row becomes an arrow between the buildings whose labels equal those values (group by the node column, or use it as the label). Nothing is ever inferred: with no link columns nothing is drawn. Rows whose ends don't match a building, self-links, and missing/negative weights are counted and announced; the 300 heaviest links are drawn. In the Warehouse world links also animate as packets (not under reduced motion).
+- **Time** – “Animate over time” on a date column reveals records by date (cumulative or one period at a time; up to 48 steps). The layout never moves. It needs one building per record, so it is off while rows are grouped; records without a date stay hidden and are counted.
 - **Recommendations** use only column shape (type, uniqueness, gaps, sign, sequential IDs). Column names are never interpreted.
 
 ## Limits (`LIMITS` in `src/core/types.ts`)
@@ -61,14 +72,25 @@ Rendering: one `InstancedMesh` for buildings, one for hatched missing-value plot
 Measured in Node: 100k rows parse+infer ≈ 0.26 s, 5,000-building model ≈ 16 ms. Browser frame rate was only measured under software WebGL, which isn’t representative; the 5,000 limit is a conservative guess for typical laptops, not a benchmarked guarantee.
 
 ## Testing
-`npm test` runs 27 unit tests (parsing edge cases, number/date inference, profiling, recommendation, height scaling, negatives, missing values, aggregation, sampling, color palette, layout, filters, performance guard). A scripted Chrome session also exercised the real workflow (see `PROGRESS.md` for exactly what was and wasn’t covered).
+`npm test` runs 50 unit tests (parsing edge cases, number/date inference, profiling, recommendation, height scaling, negatives, missing values, aggregation, sampling, color palette, layout, filters, performance guard, plus JSON input, relationship links, dark palettes, the timeline, project files and share links). A scripted Chrome session also exercised the real workflow (see `PROGRESS.md` for exactly what was and wasn’t covered).
 
 ## Limitations
-- CSV only (also reads tab/semicolon-delimited text). No JSON/Excel yet.
+- CSV (also tab/semicolon-delimited) and JSON (array of records, `{"data":[…]}`, array of arrays, JSON Lines). No Excel. Nested JSON objects are flattened to dotted columns (3 levels); arrays stay as text.
+- Time animation and relationship links need ungrouped / label-matching data as described above. The standalone HTML export draws a simplified 2D-projected view (no WebGL, no shadows) so it works anywhere offline.
+- Saved projects hold settings only, so loading one needs the same (or a similar) dataset; columns that don't exist are skipped and listed.
+- Garden, Galaxy and Data-center layouts reuse the city layout and are decorative beyond that: positions mean grouping, nothing else.
 - Rooftop markers are small, so they’re best read when zoomed in; at city scale rely on the legend, tooltip and table. The marker shapes are approximations of the glyphs (e.g. ★ is a crossed-diamond).
 - Ambiguous `01/02/2024` dates are read month-first unless another value in the column proves day-first.
 - Not tested on real GPUs, Safari, Firefox, physical phones or screen readers.
-- Later phases (other worlds, export, save/load, time series) are intentionally not built.
+
+## Saving, exporting and sharing
+- **Settings** can be saved in this browser (`localStorage`, keyed by the file's column names) or downloaded as a `.unflatten.json` project. They contain the world, camera view, mapping, column-type fixes and timeline choice, never rows.
+- **PNG** is the current 3D view plus a legend and mapping panel burned into the image.
+- **Standalone HTML** is one offline file with the scene, legend, mapping notes and a data table. It contains only the labels and values of the records currently shown (not your other columns), and asks you to confirm that before it is created.
+- **Sharing is opt-in and limited to the built-in synthetic samples**: a link holds only the sample's name and your settings (`#share=…`), and the receiver regenerates the sample locally. Uploaded data is never shared or uploaded; there is no server to receive it.
+
+## Not built on purpose
+- **AI-assisted recommendations.** Recommendations are already deterministic and shape-based. A language model would need a paid API or a large in-browser model download, and would either send your data off the device or add a heavy dependency, which breaks the zero-cost/privacy rules for little gain. The spec allowed it only “if they add value and can run within the zero-cost/privacy constraints”; it does not.
 
 ## Deploying for free
 The build is a static folder (`dist/`, relative asset paths), so any static host works. Two options with free tiers:
@@ -82,4 +104,4 @@ The current production site was deployed by direct upload (not Git-connected):
 npm run build
 npx wrangler pages deploy dist --project-name unflatten --branch main
 ```
-Wrangler 4.30 was used because newer releases need Node ≥ 22.19. To redeploy automatically on every push, connect the GitHub repo to the Pages project in the Cloudflare dashboard.
+Wrangler 4.30 was used because newer releases need Node ≥ 22.19. A Pages project created by direct upload can't be switched to Git integration. For automatic deploys on push, add a GitHub Actions workflow with a Pages-scoped API token stored as repository secrets, or create a new Git-connected Pages project in the Cloudflare dashboard.

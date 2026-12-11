@@ -66,6 +66,14 @@ export function Legend({ model, filters, onFilters }: Props) {
         {c.kind === 'none' && <p className="legend-note">All buildings share one color.</p>}
         {c.missingCount > 0 && <p className="legend-note"><span className="swatch small" style={{ background: '#cdc6b8' }} aria-hidden>·</span> {c.missingCount} with no color value</p>}
       </div>
+      {model.linkInfo && model.links.length > 0 && (
+        <div className="legend-block">
+          <h3 className="legend-title"><span aria-hidden>↗</span> Links · {model.linkInfo.isCount ? 'rows' : model.linkInfo.title}</h3>
+          <p className="legend-note">
+            Arrows point from source to target. Thicker = {model.linkInfo.isCount ? 'more rows' : 'larger sum'}; the thickest is {model.linkInfo.isCount ? `${model.linkInfo.max.toLocaleString()} rows` : formatNumber(model.linkInfo.max, model.linkInfo.format)}. {model.linkInfo.shown.toLocaleString()} drawn.
+          </p>
+        </div>
+      )}
       <details className="legend-block">
         <summary>How to read this</summary>
         <ul className="explain">{model.explanations.map((e) => <li key={e}>{e}</li>)}</ul>

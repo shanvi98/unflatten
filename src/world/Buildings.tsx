@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import type { CityModel } from '../core/types'
+import type { Building, CityModel } from '../core/types'
+import type { World } from '../core/worlds'
+import { THEMES } from './themes'
 import { CATEGORY_SYMBOLS, MISSING_COLOR, MISSING_SYMBOL, OTHER_SYMBOL } from '../core/model'
-import { FOOT, INK, PLOT_H, SLAB } from './constants'
+import { FOOT, PLOT_H, SLAB } from './constants'
 
 interface Props {
+  world: World
   model: CityModel
   visible: boolean[]
   selectedId: number | null
@@ -18,7 +21,7 @@ interface Props {
 }
 
 /** Adds constant-pitch floor bands to side faces (also a measuring cue) and a soft base shade. */
-function patchMaterial(mat: THREE.MeshStandardMaterial) {
+function patchMaterial(mat: THREE.MeshStandardMaterial, pitch = 0.32, strength = 0.2) {
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vSide;')
@@ -38,9 +41,9 @@ function patchMaterial(mat: THREE.MeshStandardMaterial) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        float fl = fract(vWPos.y / 0.32);
+        float fl = fract(vWPos.y / ${pitch.toFixed(3)});
         float line = smoothstep(0.0, 0.07, fl) * (1.0 - smoothstep(0.93, 1.0, fl));
-        diffuseColor.rgb *= mix(1.0, 0.8 + 0.2 * line, vSide);
+        diffuseColor.rgb *= mix(1.0, ${(1 - strength).toFixed(3)} + ${strength.toFixed(3)} * line, vSide);
         diffuseColor.rgb *= mix(0.78, 1.0, smoothstep(0.0, 0.5, vWPos.y));`,
       )
   }
@@ -67,10 +70,10 @@ function hatchTexture(): THREE.CanvasTexture {
   return t
 }
 
-const MARK = 0.52
+export const MARK = 0.52
 
 /** One small roof shape per legend glyph, base at y=0, so category is readable without color. */
-function markerGeometry(symbol: string): THREE.BufferGeometry {
+export function markerGeometry(symbol: string): THREE.BufferGeometry {
   const merge = (parts: THREE.BufferGeometry[]) => {
     const pos: number[] = []
     const idx: number[] = []
@@ -119,14 +122,119 @@ function markerGeometry(symbol: string): THREE.BufferGeometry {
   }
 }
 
+
+interface Part {
+  key: string
+  geo: THREE.BufferGeometry
+  mat: THREE.Material
+  /** Takes the building's colour per instance (and the hover/select tint). */
+  colored: boolean
+  pick: boolean
+  cast: boolean
+  place: (d: THREE.Object3D, b: Building, h: number, f: number) => void
+}
+
+/** What a record looks like in each world. Heights stay honest: the top of every shape is the value. */
+function makeParts(world: World): Part[] {
+  const box = () => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
+  const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o)
+  const at = (d: THREE.Object3D, b: Building, y: number) => d.position.set(b.x, y, b.z)
+  switch (world) {
+    case 'warehouse': {
+      const crate = std({ roughness: 0.85 })
+      patchMaterial(crate, 0.5, 0.32)
+      return [
+        {
+          key: 'pallet', geo: box(), mat: std({ color: '#8b6b43', roughness: 0.9 }), colored: false, pick: false, cast: true,
+          place: (d, b, h, f) => { at(d, b, 0); d.scale.set(f * 1.14, Math.min(0.06, h * 0.5), f * 1.14) },
+        },
+        {
+          key: 'crates', geo: box(), mat: crate, colored: true, pick: true, cast: true,
+          place: (d, b, h, f) => { const p = Math.min(0.06, h * 0.5); at(d, b, p); d.scale.set(f * 0.94, Math.max(h - p, 0.0001), f * 0.94) },
+        },
+      ]
+    }
+    case 'datacenter': {
+      const rack = std({ color: '#2d3b49', roughness: 0.4, metalness: 0.4 })
+      patchMaterial(rack, 0.11, 0.18)
+      return [
+        {
+          key: 'rack', geo: box(), mat: rack, colored: false, pick: true, cast: true,
+          place: (d, b, h, f) => { at(d, b, 0); d.scale.set(f * 0.84, h, f) },
+        },
+        {
+          key: 'bar', geo: box(), mat: new THREE.MeshBasicMaterial({ toneMapped: false }), colored: true, pick: true, cast: false,
+          place: (d, b, h, f) => { at(d, b, h * 0.05); d.position.z += f * 0.5; d.scale.set(f * 0.5, h * 0.9, f * 0.07) },
+        },
+      ]
+    }
+    case 'garden': {
+      const leaf = new THREE.SphereGeometry(0.5, 8, 6).scale(0.34, 0.07, 0.17)
+      const leafMat = std({ color: '#6f9a52', roughness: 0.9 })
+      const leafAt = (side: 1 | -1) => (d: THREE.Object3D, b: Building, h: number, f: number) => {
+        const k = f / FOOT
+        const s = k * Math.min(1, h / 1.4)
+        at(d, b, h * 0.42)
+        d.position.x += side * 0.15 * s
+        d.rotation.set(0, side > 0 ? 0 : Math.PI, 0.5)
+        d.scale.set(s, s, s)
+      }
+      return [
+        {
+          key: 'mound', geo: new THREE.CylinderGeometry(0.4, 0.46, 0.07, 14), mat: std({ color: '#7a5a3e', roughness: 1 }), colored: false, pick: false, cast: false,
+          place: (d, b, _h, f) => { at(d, b, 0.035); d.scale.set(f / FOOT, 1, f / FOOT) },
+        },
+        {
+          key: 'stem', geo: new THREE.CylinderGeometry(0.045, 0.065, 1, 6).translate(0, 0.5, 0), mat: std({ color: '#5f8a4a', roughness: 0.9 }), colored: false, pick: true, cast: true,
+          place: (d, b, h, f) => { at(d, b, 0); d.scale.set(f / FOOT, h, f / FOOT) },
+        },
+        { key: 'leafL', geo: leaf, mat: leafMat, colored: false, pick: false, cast: true, place: leafAt(1) },
+        { key: 'leafR', geo: leaf.clone(), mat: leafMat, colored: false, pick: false, cast: true, place: leafAt(-1) },
+        {
+          key: 'bloom', geo: new THREE.IcosahedronGeometry(0.3, 1), mat: std({ roughness: 0.55 }), colored: true, pick: true, cast: true,
+          place: (d, b, h, f) => { const k = f / FOOT; at(d, b, h); d.scale.set(k, k * 0.85, k) },
+        },
+      ]
+    }
+    case 'galaxy': {
+      return [
+        {
+          key: 'disc', geo: new THREE.CircleGeometry(0.2, 18).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: '#8aa0ff', transparent: true, opacity: 0.45, depthWrite: false }), colored: false, pick: false, cast: false,
+          place: (d, b, _h, f) => { at(d, b, 0.012); d.scale.setScalar(f / FOOT) },
+        },
+        {
+          key: 'beam', geo: new THREE.CylinderGeometry(0.012, 0.012, 1, 4).translate(0, 0.5, 0), mat: new THREE.MeshBasicMaterial({ color: '#9fb4ff', transparent: true, opacity: 0.38, depthWrite: false }), colored: false, pick: false, cast: false,
+          place: (d, b, h, f) => { at(d, b, 0); d.scale.set(f / FOOT, h, f / FOOT) },
+        },
+        {
+          key: 'halo', geo: new THREE.SphereGeometry(0.46, 14, 10), mat: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), colored: true, pick: false, cast: false,
+          place: (d, b, h, f) => { at(d, b, h); d.scale.setScalar(f / FOOT) },
+        },
+        {
+          key: 'orb', geo: new THREE.SphereGeometry(0.2, 18, 14), mat: new THREE.MeshBasicMaterial({ toneMapped: false }), colored: true, pick: true, cast: false,
+          place: (d, b, h, f) => { at(d, b, h); d.scale.setScalar(f / FOOT) },
+        },
+      ]
+    }
+    default: {
+      const solid = std({ roughness: 0.82, metalness: 0 })
+      patchMaterial(solid)
+      return [
+        { key: 'body', geo: box(), mat: solid, colored: true, pick: true, cast: true, place: (d, b, h, f) => { at(d, b, 0); d.scale.set(f, Math.max(h, 0.0001), f) } },
+      ]
+    }
+  }
+}
+
 const tmpColor = new THREE.Color()
 const dummy = new THREE.Object3D()
 
-export function Buildings({ model, visible, selectedId, hoveredId, interactive, reduced, shadows, onHover, onSelect }: Props) {
+export function Buildings({ world, model, visible, selectedId, hoveredId, interactive, reduced, shadows, onHover, onSelect }: Props) {
   const { buildings } = model
-  const solidRef = useRef<THREE.InstancedMesh>(null)
+  const theme = THEMES[world]
   const plotRef = useRef<THREE.InstancedMesh>(null)
   const capRef = useRef<THREE.InstancedMesh>(null)
+  const partRefs = useRef(new Map<string, THREE.InstancedMesh | null>())
 
   const { solidIds, plotIds, capIds, slot } = useMemo(() => {
     const solidIds: number[] = []
@@ -170,6 +278,16 @@ export function Buildings({ model, visible, selectedId, hoveredId, interactive, 
     [markerRes],
   )
 
+  const parts = useMemo(() => makeParts(world), [world])
+  useEffect(
+    () => () => {
+      for (const p of parts) {
+        p.geo.dispose()
+        p.mat.dispose()
+      }
+    },
+    [parts],
+  )
   const res = useMemo(() => {
     const box = new THREE.BoxGeometry(1, 1, 1)
     box.translate(0, 0.5, 0)
@@ -177,18 +295,15 @@ export function Buildings({ model, visible, selectedId, hoveredId, interactive, 
     cone.rotateY(Math.PI / 4)
     cone.rotateX(Math.PI) // apex pointing down: an inverted cap = negative
     cone.translate(0, 0.275, 0)
-    const solid = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0 })
-    patchMaterial(solid)
     const hatch = hatchTexture()
     const plot = new THREE.MeshStandardMaterial({ roughness: 0.95, map: hatch })
-    const cap = new THREE.MeshStandardMaterial({ color: INK, roughness: 0.5 })
-    return { box, cone, solid, plot, cap, hatch }
-  }, [])
+    const cap = new THREE.MeshStandardMaterial({ color: theme.cap, roughness: 0.5 })
+    return { box, cone, plot, cap, hatch }
+  }, [theme.cap])
   useEffect(
     () => () => {
       res.box.dispose()
       res.cone.dispose()
-      res.solid.dispose()
       res.plot.dispose()
       res.cap.dispose()
       res.hatch.dispose()
@@ -237,17 +352,21 @@ export function Buildings({ model, visible, selectedId, hoveredId, interactive, 
     invalidate()
   }, [buildings, visible, anim, reduced, invalidate])
 
-  // Base colors.
+  // Base colors (refs are re-bound on remount, so key this on the part set too).
   useLayoutEffect(() => {
-    const s = solidRef.current
+    for (const part of parts) {
+      if (!part.colored) continue
+      const m = partRefs.current.get(part.key)
+      solidIds.forEach((id, j) => m?.setColorAt(j, colorOf(id, null, null)))
+      if (m?.instanceColor) m.instanceColor.needsUpdate = true
+    }
     const p = plotRef.current
-    solidIds.forEach((id, j) => s?.setColorAt(j, colorOf(id, null, null)))
     plotIds.forEach((id, j) => p?.setColorAt(j, colorOf(id, null, null)))
-    if (s?.instanceColor) s.instanceColor.needsUpdate = true
     if (p?.instanceColor) p.instanceColor.needsUpdate = true
+    anim.dirty = true // freshly mounted meshes need their matrices written
     invalidate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [solidIds, plotIds, buildings])
+  }, [solidIds, plotIds, buildings, parts])
 
   // Hover / selection highlight touches only the affected instances.
   const lastHl = useRef<(number | null)[]>([])
@@ -255,20 +374,25 @@ export function Buildings({ model, visible, selectedId, hoveredId, interactive, 
     const touched = new Set<number>([...lastHl.current, hoveredId, selectedId].filter((v): v is number => v !== null))
     for (const id of touched) {
       if (!buildings[id]) continue
-      const mesh = buildings[id].missing ? plotRef.current : solidRef.current
-      mesh?.setColorAt(slot[id], colorOf(id, hoveredId, selectedId))
-      if (mesh?.instanceColor) mesh.instanceColor.needsUpdate = true
+      if (buildings[id].missing) {
+        plotRef.current?.setColorAt(slot[id], colorOf(id, hoveredId, selectedId))
+        if (plotRef.current?.instanceColor) plotRef.current.instanceColor.needsUpdate = true
+      } else
+        for (const part of parts) {
+          if (!part.colored) continue
+          const m = partRefs.current.get(part.key)
+          m?.setColorAt(slot[id], colorOf(id, hoveredId, selectedId))
+          if (m?.instanceColor) m.instanceColor.needsUpdate = true
+        }
     }
     lastHl.current = [hoveredId, selectedId]
     invalidate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hoveredId, selectedId, buildings, slot])
+  }, [hoveredId, selectedId, buildings, slot, parts])
 
   useFrame((state, dt) => {
-    const s = solidRef.current
     const p = plotRef.current
     const c = capRef.current
-    if (!s && !p) return
     let moving = false
     let changed = anim.dirty
     anim.dirty = false
@@ -296,24 +420,32 @@ export function Buildings({ model, visible, selectedId, hoveredId, interactive, 
       }
     }
     if (changed) {
-      solidIds.forEach((id, j) => {
-        const b = buildings[id]
-        dummy.position.set(b.x, 0, b.z)
-        dummy.scale.set(anim.f[id], Math.max(anim.h[id], 0.0001), anim.f[id])
-        dummy.updateMatrix()
-        s!.setMatrixAt(j, dummy.matrix)
-      })
+      for (const part of parts) {
+        const m = partRefs.current.get(part.key)
+        if (!m) continue
+        solidIds.forEach((id, j) => {
+          dummy.rotation.set(0, 0, 0)
+          dummy.scale.set(1, 1, 1)
+          part.place(dummy, buildings[id], Math.max(anim.h[id], 0.0001), anim.f[id])
+          dummy.updateMatrix()
+          m.setMatrixAt(j, dummy.matrix)
+        })
+        m.instanceMatrix.needsUpdate = true
+      }
       plotIds.forEach((id, j) => {
         const b = buildings[id]
+        dummy.rotation.set(0, 0, 0)
         dummy.position.set(b.x, 0, b.z)
         dummy.scale.set(anim.f[id], Math.max(anim.h[id], 0.0001), anim.f[id])
         dummy.updateMatrix()
         p!.setMatrixAt(j, dummy.matrix)
       })
+      const top = theme.topExtra
       capIds.forEach((id, j) => {
         const b = buildings[id]
         const k = anim.f[id] / FOOT
-        dummy.position.set(b.x, anim.h[id], b.z)
+        dummy.rotation.set(0, 0, 0)
+        dummy.position.set(b.x, anim.h[id] + top * k, b.z)
         dummy.scale.set(k, k, k)
         dummy.updateMatrix()
         c!.setMatrixAt(j, dummy.matrix)
@@ -324,14 +456,14 @@ export function Buildings({ model, visible, selectedId, hoveredId, interactive, 
         ids.forEach((id, j) => {
           const b = buildings[id]
           const k = anim.f[id] / FOOT
-          dummy.position.set(b.x, anim.h[id] + (b.negative ? 0.55 : 0), b.z)
+          dummy.rotation.set(0, 0, 0)
+          dummy.position.set(b.x, anim.h[id] + (top + (b.negative ? 0.55 : 0)) * k, b.z)
           dummy.scale.set(k, k, k)
           dummy.updateMatrix()
           m.setMatrixAt(j, dummy.matrix)
         })
         m.instanceMatrix.needsUpdate = true
       }
-      if (s) s.instanceMatrix.needsUpdate = true
       if (p) p.instanceMatrix.needsUpdate = true
       if (c) c.instanceMatrix.needsUpdate = true
     }
@@ -358,20 +490,23 @@ export function Buildings({ model, visible, selectedId, hoveredId, interactive, 
       : {}
 
   // Remount instanced meshes when counts change (instance count is fixed at construction).
-  const key = `${solidIds.length}-${plotIds.length}-${capIds.length}-${buildings.length}`
+  const key = `${world}-${solidIds.length}-${plotIds.length}-${capIds.length}-${buildings.length}`
   return (
     <group>
-      {solidIds.length > 0 && (
-        <instancedMesh
-          key={'s' + key}
-          ref={solidRef}
-          args={[res.box, res.solid, solidIds.length]}
-          castShadow={shadows}
-          receiveShadow={shadows}
-          frustumCulled={false}
-          {...handlers(solidIds)}
-        />
-      )}
+      {solidIds.length > 0 &&
+        parts.map((part) => (
+          <instancedMesh
+            key={part.key + key}
+            ref={(m) => {
+              partRefs.current.set(part.key, m)
+            }}
+            args={[part.geo, part.mat, solidIds.length]}
+            castShadow={shadows && part.cast}
+            receiveShadow={shadows && part.cast}
+            frustumCulled={false}
+            {...(part.pick ? handlers(solidIds) : { raycast: () => null })}
+          />
+        ))}
       {plotIds.length > 0 && (
         <instancedMesh
           key={'p' + key}

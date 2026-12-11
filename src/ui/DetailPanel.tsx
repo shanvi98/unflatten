@@ -38,6 +38,7 @@ export function DetailPanel({ model, table, id, onClose, onFocus, onStep }: Prop
         )}
         {model.districts.length > 1 && (<><dt>District</dt><dd>{model.districts[b.district].name}</dd></>)}
       </dl>
+      {model.links.length > 0 && <LinkList model={model} id={id} />}
       <div className="btn-row">
         <button className="btn small" onClick={() => onStep(-1)} aria-label="Previous building">←</button>
         <button className="btn small" onClick={onFocus}>Focus camera</button>
@@ -68,6 +69,24 @@ export function DetailPanel({ model, table, id, onClose, onFocus, onStep }: Prop
           </table>
         </div>
       )}
+    </div>
+  )
+}
+
+function LinkList({ model, id }: { model: CityModel; id: number }) {
+  const info = model.linkInfo
+  if (!info) return null
+  const fmt = (w: number) => (info.isCount ? `${w.toLocaleString()} row${w === 1 ? '' : 's'}` : formatNumber(w, info.format))
+  const out = model.links.filter((l) => l.from === id).slice(0, 6)
+  const inn = model.links.filter((l) => l.to === id).slice(0, 6)
+  if (!out.length && !inn.length) return <p className="muted small">No links from or to this one.</p>
+  return (
+    <div className="links-list">
+      <h4 className="h5">Links · {info.isCount ? 'rows' : info.title}</h4>
+      <ul>
+        {out.map((l) => <li key={'o' + l.to}>→ {model.buildings[l.to].label} <span>{fmt(l.weight)}</span></li>)}
+        {inn.map((l) => <li key={'i' + l.from}>← {model.buildings[l.from].label} <span>{fmt(l.weight)}</span></li>)}
+      </ul>
     </div>
   )
 }

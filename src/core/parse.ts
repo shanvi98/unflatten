@@ -1,5 +1,6 @@
 import Papa from 'papaparse'
 import { LIMITS, type RawTable } from './types'
+import { parseJson } from './json'
 
 export type ParseResult =
   | { ok: true; table: RawTable; warnings: string[] }
@@ -10,9 +11,16 @@ export function validateFileMeta(name: string, size: number): string | null {
   if (size === 0) return 'This file is empty.'
   if (size > LIMITS.maxFileBytes)
     return `This file is ${(size / 1048576).toFixed(1)} MB; the limit is ${LIMITS.maxFileBytes / 1048576} MB. Try a smaller export or filter it first.`
-  if (/\.(xlsx?|ods|numbers|pdf|zip|png|jpe?g|json)$/i.test(name))
-    return `“${name}” is not a CSV. Export it as CSV (comma-separated values) and try again. JSON is not supported yet.`
+  if (/\.(xlsx?|ods|numbers|pdf|zip|png|jpe?g)$/i.test(name))
+    return `“${name}” is not a CSV or JSON file. Export it as CSV (comma-separated values) or JSON and try again.`
   return null
+}
+
+export const isJsonName = (name: string) => /\.(json|jsonl|ndjson)$/i.test(name)
+
+/** Parse an uploaded file's text as JSON or delimited text, chosen by its name. */
+export function parseAny(text: string, fileName: string): ParseResult {
+  return isJsonName(fileName) ? parseJson(text, fileName) : parseCsv(text, fileName)
 }
 
 /** Parse CSV text into headers + rows with explicit, user-readable warnings and errors. */

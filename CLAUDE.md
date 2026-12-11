@@ -6,8 +6,9 @@ Source of truth: `UNFLATTEN.md`. Keep `PROGRESS.md` current (done / decisions / 
 `npm run dev` · `npm run typecheck` · `npm run lint` · `npm test` · `npm run build` (all four checks must pass).
 
 ## Architecture (smallest that works)
-- `src/core/` — pure TS, **no React/Three imports**: parse → infer → profile → mapping → model (aggregation, scale, color, layout, legend) → filter. All unit-tested in `pipeline.test.ts`.
-- `src/world/` — R3F scene. Reads a `CityModel` only; never touches raw CSV.
+- `src/core/` — pure TS, **no React/Three imports**: parse (CSV) / json → infer → profile → mapping → model (aggregation, scale, color, layout, legend, links) → filter (+ timeline). Also worlds, project (save/share), describe. Unit-tested in `pipeline.test.ts` and `phase2.test.ts`.
+- `src/world/` — R3F scene. Reads a `CityModel` only; never touches raw CSV. A world = `makeParts` (Buildings.tsx) + a theme (themes.ts).
+- `src/export/` — PNG composer and standalone HTML (viewer.js is plain browser JS, lint-ignored).
 - `src/ui/` — React panels. `App.tsx` is a 3-stage switch (landing / import / workspace).
 - Plain CSS in `src/styles.css`; fonts bundled via @fontsource (no network at runtime).
 
@@ -18,4 +19,5 @@ Source of truth: `UNFLATTEN.md`. Keep `PROGRESS.md` current (done / decisions / 
 - Limits live in `LIMITS` (`core/types.ts`). Change there, update README.
 - `src/world/` disables two React-compiler lint rules (imperative Three.js mutation) — intentional.
 - No AI branding or co-author trailers in commits/PRs; don't change git identity.
-- Later phases (other worlds, export, save/load, JSON) are out of scope until the MVP is signed off.
+- Relationships are drawn only from user-mapped link columns; never inferred. Project files/share links hold settings only; only built-in synthetic samples are shareable; the HTML export needs confirmation. No AI/LLM features (cost/privacy) — documented in README.
+- Dark worlds (data center, galaxy) must pass `dark: true` to `buildCityModel` so the legend matches the scene.

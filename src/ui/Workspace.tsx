@@ -1,15 +1,24 @@
 import { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
+import Papa from 'papaparse'
 import { buildTable } from '../core/infer'
 import { applyFilters, NO_FILTERS, type Filters } from '../core/filter'
 import { recommendMapping, sanitizeMapping } from '../core/mapping'
+import { encodeShare, loadLocal, makeProject, missingColumns, parseProject, saveLocal, type ProjectFile } from '../core/project'
+import { buildTimeline, type TimeMode } from '../core/timeline'
+import { WORLDS, isWorld, worldInfo, type World } from '../core/worlds'
+import { composePng, downloadBlob, safeName } from '../export/png'
+import { buildStandaloneHtml } from '../export/html'
 import { buildCityModel } from '../core/model'
 import { profileTable } from '../core/profile'
 import type { ColumnType, Mapping, RawTable } from '../core/types'
 import type { CameraCommand, ViewMode } from '../world/constants'
-import { hasWebGL } from '../world/webgl'
+import type { Capture } from '../world/CityScene'
+import { hasWebGL, prefersReducedMotion } from '../world/webgl'
 import { DataTable } from './DataTable'
 import { DetailPanel } from './DetailPanel'
 import { Legend } from './Legend'
+import { ProjectMenu } from './ProjectMenu'
+import { TimelineBar } from './TimelineBar'
 import { MappingPanel } from './MappingPanel'
 import { Tooltip } from './Tooltip'
 import { hoverStore } from './hoverStore'
@@ -19,7 +28,10 @@ const CityScene = lazy(() => import('../world/CityScene').then((m) => ({ default
 interface Props {
   raw: RawTable
   sample: boolean
+  /** Built-in sample id (the only kind of dataset that can be shared by link). */
+  sampleId: string | null
   initialOverrides: Record<string, ColumnType>
+  initialProject: Pick<ProjectFile, 'world' | 'view' | 'mapping'> | null
   onExit: () => void
 }
 
@@ -29,21 +41,33 @@ const VIEWS: { v: ViewMode; label: string; hint: string }[] = [
   { v: 'plan', label: 'Plan', hint: 'Orthographic top-down' },
 ]
 
-export function Workspace({ raw, sample, initialOverrides, onExit }: Props) {
+export function Workspace({ raw, sample, sampleId, initialOverrides, initialProject, onExit }: Props) {
   const [overrides, setOverrides] = useState(initialOverrides)
   const table = useMemo(() => buildTable(raw, overrides), [raw, overrides])
   const recommendation = useMemo(() => recommendMapping(table), [table])
-  const [rawMapping, setRawMapping] = useState<Mapping>(recommendation.mapping)
+  const [rawMapping, setRawMapping] = useState<Mapping>(initialProject?.mapping ?? recommendation.mapping)
   const mapping = useMemo(() => sanitizeMapping(table, rawMapping), [table, rawMapping])
-  const model = useMemo(() => buildCityModel(table, mapping), [table, mapping])
+  const [world, setWorld] = useState<World>(initialProject?.world ?? 'city')
+  const info = worldInfo(world)
+  const model = useMemo(() => buildCityModel(table, mapping, { dark: info.dark }), [table, mapping, info.dark])
   const [filters, setFilters] = useState<Filters>(NO_FILTERS)
-  const visible = useMemo(() => applyFilters(model, table, filters), [model, table, filters])
+
+  // Time-series playback: a date column reveals records without moving the layout.
+  const [timeCol, setTimeCol] = useState<string | null>(null)
+  const [timeMode, setTimeMode] = useState<TimeMode>('cumulative')
+  const [step, setStep] = useState(1e9)
+  const [playing, setPlaying] = useState(false)
+  const timeline = useMemo(() => buildTimeline(table, timeCol, mapping.aggregateBy), [table, timeCol, mapping.aggregateBy])
+  const curStep = timeline ? Math.min(step, timeline.steps - 1) : 0
+  const time = useMemo(() => (timeline && timeCol ? { column: timeCol, step: curStep, mode: timeMode } : null), [timeline, timeCol, curStep, timeMode])
+  const effFilters = useMemo(() => ({ ...filters, time }), [filters, time])
+  const visible = useMemo(() => applyFilters(model, table, effFilters), [model, table, effFilters])
   const shown = useMemo(() => visible.reduce((n, v) => n + (v ? 1 : 0), 0), [visible])
 
   const [sel, setSel] = useState<{ model: typeof model; id: number } | null>(null)
   const selectedId = sel && sel.model === model && visible[sel.id] ? sel.id : null
   const [hoveredId, setHoveredId] = useState<number | null>(null)
-  const [view, setView] = useState<ViewMode>('perspective')
+  const [view, setView] = useState<ViewMode>(initialProject?.view ?? 'perspective')
   const [tab, setTab] = useState<'world' | 'table'>('world')
   const [panelOpen, setPanelOpen] = useState(false)
   const [sceneError, setSceneError] = useState<string | null>(null)
@@ -67,7 +91,87 @@ export function Workspace({ raw, sample, initialOverrides, onExit }: Props) {
     if (m.height.column !== mapping.height.column || m.aggregateBy !== mapping.aggregateBy) setFilters((f) => ({ ...f, range: null }))
   }
 
-  const step = (dir: 1 | -1) => {
+  // ---- save / load / export / share (nothing is uploaded) ----
+  const captureRef = useRef<Capture | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const [localVersion, setLocalVersion] = useState(0)
+  const say = useCallback((m: string) => {
+    setToast(m)
+    window.setTimeout(() => setToast((t) => (t === m ? null : t)), 7000)
+  }, [])
+  const columnNames = useMemo(() => table.columns.map((c) => c.name), [table])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const hasLocal = useMemo(() => loadLocal(columnNames) !== null, [columnNames, localVersion])
+  const currentProject = () => makeProject(table, { world, view, mapping, overrides, time: timeCol ? { column: timeCol, mode: timeMode } : null })
+  const applyProject = (p: ProjectFile, from: string) => {
+    const missing = missingColumns(table, p)
+    setWorld(p.world)
+    setView(p.view)
+    setOverrides(p.overrides)
+    setRawMapping(p.mapping)
+    setTimeCol(p.time?.column ?? null)
+    setTimeMode(p.time?.mode ?? 'cumulative')
+    setStep(1e9)
+    setPlaying(false)
+    setFilters(NO_FILTERS)
+    say(missing.length ? `Loaded ${from}. Skipped columns this dataset doesn’t have: ${missing.join(', ')}.` : `Loaded ${from}.`)
+  }
+  const actions = {
+    isSample: sampleId !== null,
+    hasLocal,
+    canPng: showWorld,
+    onSaveLocal: () => {
+      const ok = saveLocal(currentProject())
+      setLocalVersion((v) => v + 1)
+      say(ok ? 'Saved settings in this browser (no rows are stored).' : 'This browser blocked local storage, so nothing was saved.')
+    },
+    onRestoreLocal: () => {
+      const p = loadLocal(columnNames)
+      if (p) applyProject(p, 'saved settings')
+    },
+    onDownloadProject: () => {
+      downloadBlob(new Blob([JSON.stringify(currentProject(), null, 2)], { type: 'application/json' }), `${safeName(raw.fileName)}.unflatten.json`)
+      say('Project file downloaded. It holds settings only, not your data.')
+    },
+    onLoadProject: async (f: File) => {
+      if (f.size > 1024 * 1024) return say('That file is too large to be a project file.')
+      const r = parseProject(await f.text())
+      if (!r.ok) return say(r.error)
+      applyProject(r.project, f.name)
+    },
+    onExportPng: async () => {
+      try {
+        const cap = captureRef.current
+        if (!cap) return say('The 3D view is not ready yet.')
+        const blob = await composePng({ scene: cap(), model, mapping, world, fileName: raw.fileName, shown })
+        downloadBlob(blob, `${safeName(raw.fileName)}-${world}.png`)
+        say('Picture saved with its legend and mapping notes.')
+      } catch (e) {
+        say(e instanceof Error ? e.message : 'The picture could not be created.')
+      }
+    },
+    onExportHtml: () => {
+      const html = buildStandaloneHtml({ model, mapping, world, fileName: raw.fileName, visible })
+      downloadBlob(new Blob([html], { type: 'text/html' }), `${safeName(raw.fileName)}-${world}.html`)
+      say(`HTML file created with ${shown.toLocaleString()} ${info.plural}. It works offline.`)
+    },
+    onCopyShare: async () => {
+      if (!sampleId) return
+      const url = `${location.origin}${location.pathname}${encodeShare({ sample: sampleId, world, view, mapping })}`
+      try {
+        await navigator.clipboard.writeText(url)
+        say('Link copied. It carries only the sample’s name and your settings.')
+      } catch {
+        say(url)
+      }
+    },
+    onDownloadSample: () => {
+      downloadBlob(new Blob([Papa.unparse({ fields: raw.headers, data: raw.rows })], { type: 'text/csv' }), raw.fileName)
+      say('Sample CSV downloaded.')
+    },
+  }
+
+  const stepSel = (dir: 1 | -1) => {
     const ids = model.buildings.filter((b) => visible[b.id]).map((b) => b.id)
     if (!ids.length) return
     const at = selectedId === null ? -1 : ids.indexOf(selectedId)
@@ -82,8 +186,8 @@ export function Workspace({ raw, sample, initialOverrides, onExit }: Props) {
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input,select,textarea')) return
     const k = e.key
-    if (k === 'ArrowRight' || k === 'ArrowDown') { e.preventDefault(); step(1) }
-    else if (k === 'ArrowLeft' || k === 'ArrowUp') { e.preventDefault(); step(-1) }
+    if (k === 'ArrowRight' || k === 'ArrowDown') { e.preventDefault(); stepSel(1) }
+    else if (k === 'ArrowLeft' || k === 'ArrowUp') { e.preventDefault(); stepSel(-1) }
     else if (k === 'Escape') select(null)
     else if ((k === 'f' || k === 'F') && selectedId !== null) cmd('focus', selectedId)
     else if (k === 'r' || k === 'R') cmd('reset')
@@ -106,12 +210,13 @@ export function Workspace({ raw, sample, initialOverrides, onExit }: Props) {
         <div className="ws-title">
           <span className="ws-file">{raw.fileName}</span>
           {sample && <span className="badge">Sample data</span>}
-          <span className="muted small">{table.rowCount.toLocaleString()} rows → {model.buildings.length.toLocaleString()} buildings</span>
+          <span className="muted small">{table.rowCount.toLocaleString()} rows → {model.buildings.length.toLocaleString()} {info.plural}</span>
         </div>
         <div className="tabs" role="tablist" aria-label="View">
           <button role="tab" aria-selected={tab === 'world'} className={tab === 'world' ? 'on' : ''} onClick={() => setTab('world')}>World</button>
           <button role="tab" aria-selected={tab === 'table'} className={tab === 'table' ? 'on' : ''} onClick={() => setTab('table')}>Table</button>
         </div>
+        <ProjectMenu {...actions} />
         <button className="btn small panel-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen((o) => !o)}>Mapping & filters</button>
       </header>
 
@@ -125,14 +230,16 @@ export function Workspace({ raw, sample, initialOverrides, onExit }: Props) {
           <MappingPanel
             table={table} raw={raw} mapping={mapping} model={model} filters={filters} shown={shown}
             recommendation={recommendation} overrides={overrides}
+            timeColumn={timeCol} timeAvailable={timeline !== null} onTimeColumn={(c) => { setTimeCol(c); setStep(1e9); setPlaying(false) }}
             onMapping={onMapping} onFilters={setFilters} onOverrides={setOverrides}
           />
         </aside>
 
-        <section className="ws-stage" ref={stageRef} tabIndex={0} onKeyDown={onKey} aria-label="3D city. Arrow keys step through buildings, F focuses, R resets the camera, plus and minus zoom, 1 to 3 change view.">
+        <section className="ws-stage" data-world={world} data-dark={info.dark || undefined} ref={stageRef} tabIndex={0} onKeyDown={onKey} aria-label={`3D ${info.name.toLowerCase()} world. Arrow keys step through buildings, F focuses, R resets the camera, plus and minus zoom, 1 to 3 change view.`}>
           {showWorld ? (
-            <Suspense fallback={<div className="stage-fallback">Raising the city…</div>}>
+            <Suspense fallback={<div className="stage-fallback">Raising the {info.name.toLowerCase()}…</div>}>
               <CityScene
+                world={world} onCapture={(c) => { captureRef.current = c }}
                 model={model} visible={visible} selectedId={selectedId} hoveredId={hoveredId}
                 view={view} command={command} hideShadows={view === 'plan'} onHover={hover} onSelect={select} onError={setSceneError}
               />
@@ -154,6 +261,9 @@ export function Workspace({ raw, sample, initialOverrides, onExit }: Props) {
               value={filters.query}
               onChange={(e) => setFilters({ ...filters, query: e.target.value })}
             />
+            <select className="world-pick" aria-label="World" title={info.blurb} value={world} onChange={(e) => isWorld(e.target.value) && setWorld(e.target.value)}>
+              {WORLDS.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
             {showWorld && tab === 'world' && (
               <div className="seg" role="group" aria-label="Camera view">
                 {VIEWS.map((v) => (
@@ -181,6 +291,13 @@ export function Workspace({ raw, sample, initialOverrides, onExit }: Props) {
           )}
           {shown === 0 && <div className="empty-state">No buildings match the current filters.</div>}
 
+          {timeline && timeCol && (
+            <TimelineBar
+              timeline={timeline} step={curStep} mode={timeMode} playing={playing} reduced={prefersReducedMotion()} shown={shown}
+              onStep={setStep} onMode={setTimeMode} onPlaying={setPlaying}
+            />
+          )}
+          {toast && <div className="toast" role="status">{toast}</div>}
           <Legend model={model} filters={filters} onFilters={setFilters} />
           {showWorld && <p className="kbd-hint">← → step · F focus · R reset · + − zoom · 1 2 3 views</p>}
 
@@ -194,12 +311,12 @@ export function Workspace({ raw, sample, initialOverrides, onExit }: Props) {
 
         <aside className="ws-right" aria-label="Details">
           {selected && selectedId !== null ? (
-            <DetailPanel model={model} table={table} id={selectedId} onClose={() => select(null)} onFocus={() => focus(selectedId)} onStep={step} />
+            <DetailPanel model={model} table={table} id={selectedId} onClose={() => select(null)} onFocus={() => focus(selectedId)} onStep={stepSel} />
           ) : (
             <div className="detail empty-detail">
               <h2 className="h4">Details</h2>
               <p className="muted">Hover a building for a quick look. Click one — or a table row — to see every original value here.</p>
-              <button className="btn small" onClick={() => step(1)} disabled={shown === 0}>Select first building</button>
+              <button className="btn small" onClick={() => stepSel(1)} disabled={shown === 0}>Select first building</button>
             </div>
           )}
         </aside>

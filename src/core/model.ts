@@ -24,6 +24,19 @@ export const OTHER_SYMBOL = '○'
 export const MISSING_SYMBOL = '·'
 export const MAX_CATEGORIES = CATEGORY_COLORS.length
 
+/** Brighter equivalents for dark scenes (data center, galaxy): low = dim, high = bright. */
+export const DARK_STOPS = ['#34417a', '#4f7fcf', '#7fc8e6', '#d6f0c4', '#fff1a8']
+export const DARK_CATEGORY_COLORS = ['#ff8a5c', '#4fd1c5', '#ffd166', '#a99bff', '#a8d86a', '#ff7eb3', '#6ea8ff']
+const DARK_OTHER = '#b9b4c9'
+const DARK_MISSING = '#8a8fa6'
+const DARK_NEUTRAL = '#8fa3c8'
+
+export interface ModelOptions {
+  /** Use the bright palette meant for dark backgrounds. */
+  dark?: boolean
+}
+const MAX_LINKS = 300
+
 function hexToRgb(h: string): [number, number, number] {
   const n = parseInt(h.slice(1), 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
@@ -91,7 +104,13 @@ interface Unit {
 }
 
 /** Build the renderer-independent city model from a typed table and a mapping. */
-export function buildCityModel(table: Table, mapping: Mapping): CityModel {
+export function buildCityModel(table: Table, mapping: Mapping, options: ModelOptions = {}): CityModel {
+  const dark = options.dark === true
+  const STOPS = dark ? DARK_STOPS : SEQUENTIAL_STOPS
+  const PALETTE = dark ? DARK_CATEGORY_COLORS : CATEGORY_COLORS
+  const OTHER = dark ? DARK_OTHER : OTHER_COLOR
+  const MISSING = dark ? DARK_MISSING : MISSING_COLOR
+  const NEUTRAL = dark ? DARK_NEUTRAL : NEUTRAL_COLOR
   const notices: Notice[] = []
   const explanations: string[] = []
   const labelCol = columnByName(table, mapping.label)
@@ -215,10 +234,10 @@ export function buildCityModel(table: Table, mapping: Mapping): CityModel {
     units.forEach((u, i) => {
       if (typeof u.colorRaw !== 'number') {
         colorMissing++
-        colorOfUnit.set(i, { color: MISSING_COLOR, key: 'no value', symbol: MISSING_SYMBOL })
+        colorOfUnit.set(i, { color: MISSING, key: 'no value', symbol: MISSING_SYMBOL })
       } else {
         const t = cMax === cMin ? 0.5 : (u.colorRaw - cMin!) / (cMax! - cMin!)
-        colorOfUnit.set(i, { color: rampColor(t), key: '', symbol: '' })
+        colorOfUnit.set(i, { color: rampColor(t, STOPS), key: '', symbol: '' })
       }
     })
   } else if (colorCol) {
@@ -229,10 +248,10 @@ export function buildCityModel(table: Table, mapping: Mapping): CityModel {
     const needsOther = ranked.length > MAX_CATEGORIES + 0
     const kept = needsOther ? ranked.slice(0, MAX_CATEGORIES - 1) : ranked
     const keptMap = new Map(kept.map(([k], i) => [k, i]))
-    kept.forEach(([k, c], i) => colorEntries.push({ label: k, color: CATEGORY_COLORS[i], symbol: CATEGORY_SYMBOLS[i], count: c }))
+    kept.forEach(([k, c], i) => colorEntries.push({ label: k, color: PALETTE[i], symbol: CATEGORY_SYMBOLS[i], count: c }))
     if (needsOther) {
       const otherCount = ranked.slice(MAX_CATEGORIES - 1).reduce((s, [, c]) => s + c, 0)
-      colorEntries.push({ label: `Other (${ranked.length - kept.length} values)`, color: OTHER_COLOR, symbol: OTHER_SYMBOL, count: otherCount })
+      colorEntries.push({ label: `Other (${ranked.length - kept.length} values)`, color: OTHER, symbol: OTHER_SYMBOL, count: otherCount })
       notices.push({
         level: 'info',
         code: 'other-bucket',
@@ -243,7 +262,7 @@ export function buildCityModel(table: Table, mapping: Mapping): CityModel {
     units.forEach((u, i) => {
       if (typeof u.colorRaw !== 'string') {
         colorMissing++
-        colorOfUnit.set(i, { color: MISSING_COLOR, key: 'no value', symbol: MISSING_SYMBOL })
+        colorOfUnit.set(i, { color: MISSING, key: 'no value', symbol: MISSING_SYMBOL })
       } else if (keptMap.has(u.colorRaw)) {
         const e = colorEntries[keptMap.get(u.colorRaw)!]
         colorOfUnit.set(i, { color: e.color, key: e.label, symbol: e.symbol })
@@ -252,7 +271,7 @@ export function buildCityModel(table: Table, mapping: Mapping): CityModel {
       }
     })
   } else {
-    units.forEach((_, i) => colorOfUnit.set(i, { color: NEUTRAL_COLOR, key: '', symbol: '' }))
+    units.forEach((_, i) => colorOfUnit.set(i, { color: NEUTRAL, key: '', symbol: '' }))
   }
 
   // 4. Layout: districts as packed blocks, tallest building nearest each district's center.
@@ -357,6 +376,9 @@ export function buildCityModel(table: Table, mapping: Mapping): CityModel {
     }
   })
 
+  // 4b. Relationship links: only when the user mapped both ends. Endpoints must match building labels.
+  const { links, linkInfo } = buildLinks(table, mapping, buildings, notices)
+
   // 5. Legends and plain-language explanations.
   const fmt = heightCol?.format ?? { prefix: '', suffix: '' }
   const scaleName = mapping.height.scale === 'sqrt' ? 'square-root' : 'linear'
@@ -397,7 +419,11 @@ export function buildCityModel(table: Table, mapping: Mapping): CityModel {
   if (plotMissing) explanations.push('Hatched flat plots mean the height value is missing — not zero.')
   explanations.push('Nothing is clipped: the tallest building sets the top of the scale, outliers included.')
   if (aggregated) explanations.push(`Grouped buildings show a ${aggMode === 'count' ? 'count' : aggMode}${colorCol ? `; color is the ${colorNumeric ? 'mean' : 'most common value'} of “${colorCol.name}” in each group` : ''}.`)
-  explanations.push('Streets, paving and district pads are decorative; positions carry no meaning beyond grouping.')
+  if (linkInfo)
+    explanations.push(
+      `Lines are your relationship data: each runs from the “${mapping.link.source}” building to the “${mapping.link.target}” building, with ${linkInfo.isCount ? 'thickness showing the number of rows' : `thickness showing the sum of “${linkInfo.title}”`}. Only links whose both ends are drawn are shown.`,
+    )
+  explanations.push('Ground, aisles and district pads are decorative; positions carry no meaning beyond grouping.')
 
   const colorLegend = {
     kind: colorKind,
@@ -406,7 +432,7 @@ export function buildCityModel(table: Table, mapping: Mapping): CityModel {
     max: cMax,
     isDate: colorCol?.type === 'date',
     format: colorCol?.format,
-    stops: colorKind === 'numeric' ? SEQUENTIAL_STOPS : undefined,
+    stops: colorKind === 'numeric' ? STOPS : undefined,
     entries: colorEntries,
     missingCount: colorMissing,
   }
@@ -417,6 +443,8 @@ export function buildCityModel(table: Table, mapping: Mapping): CityModel {
     height: heightLegend,
     color: colorLegend,
     notices,
+    links,
+    linkInfo,
     explanations,
     extent: { width: usedW, depth: usedD, maxHeight: Hmax },
     stats: { sourceRows: table.rowCount, buildings: buildings.length, sampled, aggregated },
@@ -425,4 +453,69 @@ export function buildCityModel(table: Table, mapping: Mapping): CityModel {
 
 function cap(s: string): string {
   return s[0].toUpperCase() + s.slice(1)
+}
+
+function buildLinks(table: Table, mapping: Mapping, buildings: Building[], notices: Notice[]): Pick<CityModel, 'links' | 'linkInfo'> {
+  const srcCol = columnByName(table, mapping.link.source)
+  const tgtCol = columnByName(table, mapping.link.target)
+  if (!srcCol || !tgtCol) return { links: [], linkInfo: null }
+  const wCol = columnByName(table, mapping.link.weight)
+  const byLabel = new Map<string, number>()
+  for (const b of buildings) if (!byLabel.has(b.label)) byLabel.set(b.label, b.id)
+  const acc = new Map<string, { from: number; to: number; weight: number; rows: number }>()
+  let unresolved = 0
+  let ignored = 0
+  for (let r = 0; r < table.rowCount; r++) {
+    const sk = cellKey(srcCol, r)
+    const tk = cellKey(tgtCol, r)
+    if (sk === MISSING_KEY || tk === MISSING_KEY) {
+      unresolved++
+      continue
+    }
+    const from = byLabel.get(sk)
+    const to = byLabel.get(tk)
+    if (from === undefined || to === undefined) {
+      unresolved++
+      continue
+    }
+    if (from === to) {
+      ignored++
+      continue
+    }
+    let w = 1
+    if (wCol) {
+      const v = wCol.nums[r]
+      if (v === null || v < 0) {
+        ignored++
+        continue
+      }
+      w = v
+    }
+    const key = `${from}>${to}`
+    const e = acc.get(key)
+    if (e) {
+      e.weight += w
+      e.rows++
+    } else acc.set(key, { from, to, weight: w, rows: 1 })
+  }
+  const all = [...acc.values()].sort((a, b) => b.weight - a.weight || a.from - b.from || a.to - b.to)
+  const links = all.slice(0, MAX_LINKS)
+  const info = {
+    title: wCol ? wCol.name : 'Rows',
+    isCount: !wCol,
+    format: wCol?.format ?? { prefix: '', suffix: '' },
+    max: links.length ? links[0].weight : 0,
+    total: all.length,
+    shown: links.length,
+    unresolved,
+    ignored,
+  }
+  const parts: string[] = []
+  if (all.length > links.length) parts.push(`showing the ${links.length} heaviest of ${all.length.toLocaleString()} links`)
+  if (unresolved) parts.push(`${unresolved.toLocaleString()} row${unresolved > 1 ? 's' : ''} could not be drawn because ${unresolved > 1 ? 'their' : 'its'} source or target does not match any building label`)
+  if (ignored) parts.push(`${ignored.toLocaleString()} row${ignored > 1 ? 's were' : ' was'} skipped (self-links, missing or negative weights)`)
+  if (!all.length)
+    notices.push({ level: 'warn', code: 'links', message: `No links could be drawn: the values in “${srcCol.name}” and “${tgtCol.name}” must match building labels exactly. Set “Group into buildings by” or the label to the column that names them.` })
+  else if (parts.length) notices.push({ level: 'info', code: 'links', message: `Links: ${parts.join('; ')}.` })
+  return { links, linkInfo: info }
 }

@@ -15,6 +15,9 @@ interface Props {
   shown: number
   recommendation: Recommendation
   overrides: Record<string, ColumnType>
+  timeColumn: string | null
+  timeAvailable: boolean
+  onTimeColumn: (c: string | null) => void
   onMapping: (m: Mapping) => void
   onFilters: (f: Filters) => void
   onOverrides: (o: Record<string, ColumnType>) => void
@@ -39,7 +42,7 @@ function Field({ label, help, children }: { label: string; help?: string; childr
   )
 }
 
-export function MappingPanel({ table, raw, mapping, model, filters, shown, recommendation, overrides, onMapping, onFilters, onOverrides }: Props) {
+export function MappingPanel({ table, raw, mapping, model, filters, shown, recommendation, overrides, timeColumn, timeAvailable, onTimeColumn, onMapping, onFilters, onOverrides }: Props) {
   const profiles = useMemo(() => profileTable(table.columns), [table])
   const heightProfile = profiles.find((p) => p.name === mapping.height.column)
   const set = (patch: Partial<Mapping>) => onMapping({ ...mapping, ...patch })
@@ -47,6 +50,7 @@ export function MappingPanel({ table, raw, mapping, model, filters, shown, recom
   const nums = table.columns.filter((c) => c.type === 'number')
   const colorable = table.columns.filter((c) => c.type === 'number' || c.type === 'date' || c.type === 'category')
   const grouping = table.columns.filter((c) => profiles[c.index].distinct > 1 && profiles[c.index].distinct <= 2000 && (c.type !== 'number' || profiles[c.index].distinct <= 60))
+  const dateCols = table.columns.filter((c) => c.type === 'date')
   const aggregated = mapping.aggregateBy !== null
   const filtering = isFiltering(filters)
 
@@ -133,6 +137,49 @@ export function MappingPanel({ table, raw, mapping, model, filters, shown, recom
             {table.columns.filter((c) => profiles[c.index].distinct > 1 && profiles[c.index].distinct <= 60).map((c) => (
               <option key={c.name} value={c.name}>{colName(c.name, `${profiles[c.index].distinct} values`)}</option>
             ))}
+          </select>
+        </Field>
+
+        <details className="why" open={mapping.link.source !== null || mapping.link.target !== null}>
+          <summary>Relationships (optional)</summary>
+          <p className="muted small">Only if your data lists connections: each row is a link from one building to another. Nothing is ever inferred — values must match building labels exactly.</p>
+          <Field label="From (source)">
+            <select value={mapping.link.source ?? ''} onChange={(e) => set({ link: { ...mapping.link, source: e.target.value || null } })}>
+              <option value="">None</option>
+              {table.columns.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="To (target)">
+            <select value={mapping.link.target ?? ''} onChange={(e) => set({ link: { ...mapping.link, target: e.target.value || null } })}>
+              <option value="">None</option>
+              {table.columns.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Link weight" help="Numeric column summed per pair, or count rows.">
+            <select value={mapping.link.weight ?? ''} onChange={(e) => set({ link: { ...mapping.link, weight: e.target.value || null } })}>
+              <option value="">Count rows</option>
+              {nums.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+            </select>
+          </Field>
+          {(mapping.link.source === null) !== (mapping.link.target === null) && <p className="muted small">Choose both ends to draw links.</p>}
+          {model.linkInfo && <p className="muted small">{model.linkInfo.shown.toLocaleString()} link{model.linkInfo.shown === 1 ? '' : 's'} drawn.</p>}
+        </details>
+
+        <Field
+          label="Animate over time"
+          help={
+            dateCols.length === 0
+              ? 'Needs a date column.'
+              : aggregated
+                ? 'Not available while rows are grouped: a group has no single date.'
+                : timeColumn && !timeAvailable
+                  ? 'This column needs at least two different dates.'
+                  : 'Reveals records by date. Layout stays put.'
+          }
+        >
+          <select value={timeColumn ?? ''} disabled={dateCols.length === 0 || aggregated} onChange={(e) => onTimeColumn(e.target.value || null)}>
+            <option value="">Off</option>
+            {dateCols.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
           </select>
         </Field>
       </section>

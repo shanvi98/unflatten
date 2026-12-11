@@ -33,11 +33,11 @@ export function Landing({ onDemo, onUpload }: { onDemo: (s: SampleDataset) => vo
           <p className="eyebrow">Spreadsheets, in three dimensions</p>
           <h1 className="display">Unflatten<br />your <em>data</em>.</h1>
           <p className="lede">
-            Drop in a CSV and walk through it as a miniature city. Every building is a row, or a group of rows. Height, color and district come from the columns you choose.
+            Drop in a CSV or JSON file and walk through it as a miniature city — or a warehouse, data center, garden or galaxy. Every building is a row, or a group of rows. Height, color and district come from the columns you choose.
           </p>
           <div className="cta">
             <button className="btn primary" onClick={() => onDemo(SAMPLES[0])}>Try a demo</button>
-            <button className="btn" onClick={onUpload}>Upload CSV</button>
+            <button className="btn" onClick={onUpload}>Upload CSV / JSON</button>
           </div>
           <p className="privacy">Nothing leaves your browser. No account, no API key, no tracking.</p>
         </div>

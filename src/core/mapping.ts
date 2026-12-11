@@ -9,6 +9,7 @@ export const DEFAULT_MAPPING: Mapping = {
   aggregateBy: null,
   negatives: 'absolute',
   missing: 'plot',
+  link: { source: null, target: null, weight: null },
 }
 
 export interface Recommendation {
@@ -52,6 +53,8 @@ export function recommendMapping(table: Table): Recommendation {
     reasons.push('No varied numeric column was found, so height is left uniform.')
   }
 
+  // Links are never recommended: relationships are drawn only when the user supplies them.
+
   // Categories: low-cardinality columns (2–12 distinct), in column order, excluding the label.
   const cats = profiles.filter(
     (p) => p.type === 'category' && p.name !== mapping.label && p.distinct >= 2 && p.distinct <= 12,
@@ -90,5 +93,7 @@ export function sanitizeMapping(table: Table, m: Mapping): Mapping {
     color: has(m.color, ['number', 'date', 'category']),
     district: has(m.district, ['category', 'text', 'date', 'number']),
     aggregateBy: has(m.aggregateBy),
+    // Each end is kept if it exists; the model draws links only when both are set.
+    link: { source: has(m.link?.source ?? null), target: has(m.link?.target ?? null), weight: has(m.link?.weight ?? null, ['number']) },
   }
 }
