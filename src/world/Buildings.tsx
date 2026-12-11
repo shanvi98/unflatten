@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { CityModel } from '../core/types'
-import { MISSING_COLOR } from '../core/model'
+import { CATEGORY_SYMBOLS, MISSING_COLOR, MISSING_SYMBOL, OTHER_SYMBOL } from '../core/model'
 import { FOOT, INK, PLOT_H, SLAB } from './constants'
 
 interface Props {
@@ -67,6 +67,58 @@ function hatchTexture(): THREE.CanvasTexture {
   return t
 }
 
+const MARK = 0.52
+
+/** One small roof shape per legend glyph, base at y=0, so category is readable without color. */
+function markerGeometry(symbol: string): THREE.BufferGeometry {
+  const merge = (parts: THREE.BufferGeometry[]) => {
+    const pos: number[] = []
+    const idx: number[] = []
+    let off = 0
+    for (const g of parts) {
+      const ng = g.index ? g : g.toNonIndexed()
+      const p = ng.getAttribute('position')
+      for (let i = 0; i < p.count; i++) pos.push(p.getX(i), p.getY(i), p.getZ(i))
+      if (ng.index) for (let i = 0; i < ng.index.count; i++) idx.push(ng.index.getX(i) + off)
+      else for (let i = 0; i < p.count; i++) idx.push(off + i)
+      off += p.count
+      g.dispose()
+    }
+    const out = new THREE.BufferGeometry()
+    out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    out.setIndex(idx)
+    out.computeVertexNormals()
+    return out
+  }
+  const m = MARK
+  switch (symbol) {
+    case CATEGORY_SYMBOLS[0]: // ● dome
+      return new THREE.SphereGeometry(m * 0.6, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2)
+    case CATEGORY_SYMBOLS[1]: // ■ cube
+      return new THREE.BoxGeometry(m, m, m).translate(0, m / 2, 0)
+    case CATEGORY_SYMBOLS[2]: // ▲ triangular spire (upright, 3-sided)
+      return new THREE.ConeGeometry(m * 0.65, m * 1.3, 3).translate(0, m * 0.65, 0)
+    case CATEGORY_SYMBOLS[3]: // ◆ diamond
+      return new THREE.OctahedronGeometry(m * 0.7).translate(0, m * 0.7, 0)
+    case CATEGORY_SYMBOLS[4]: // ★ star-ish: two crossed diamonds
+      return merge([
+        new THREE.OctahedronGeometry(m * 0.75).scale(1.5, 0.8, 0.4).translate(0, m * 0.6, 0),
+        new THREE.OctahedronGeometry(m * 0.75).scale(0.4, 0.8, 1.5).translate(0, m * 0.6, 0),
+      ])
+    case CATEGORY_SYMBOLS[5]: // ✚ plus
+      return merge([
+        new THREE.BoxGeometry(m * 1.3, m * 0.4, m * 0.4).translate(0, m * 0.2, 0),
+        new THREE.BoxGeometry(m * 0.4, m * 0.4, m * 1.3).translate(0, m * 0.2, 0),
+      ])
+    case CATEGORY_SYMBOLS[6]: // ⬢ hex plinth
+      return new THREE.CylinderGeometry(m * 0.6, m * 0.6, m * 0.7, 6).translate(0, m * 0.35, 0)
+    case OTHER_SYMBOL: // ○ ring
+      return new THREE.TorusGeometry(m * 0.5, m * 0.14, 8, 18).rotateX(Math.PI / 2).translate(0, m * 0.14, 0)
+    default:
+      return new THREE.BoxGeometry(m, m, m).translate(0, m / 2, 0)
+  }
+}
+
 const tmpColor = new THREE.Color()
 const dummy = new THREE.Object3D()
 
@@ -93,6 +145,30 @@ export function Buildings({ model, visible, selectedId, hoveredId, interactive, 
     }
     return { solidIds, plotIds, capIds, slot }
   }, [buildings])
+
+  const markerGroups = useMemo(() => {
+    const g = new Map<string, number[]>()
+    for (const b of buildings) {
+      if (!b.symbol || b.symbol === MISSING_SYMBOL || b.missing) continue
+      const list = g.get(b.symbol)
+      if (list) list.push(b.id)
+      else g.set(b.symbol, [b.id])
+    }
+    return [...g.entries()]
+  }, [buildings])
+  const markerRefs = useRef(new Map<string, THREE.InstancedMesh | null>())
+  const markerRes = useMemo(() => {
+    const geos = new Map(markerGroups.map(([sym]) => [sym, markerGeometry(sym)]))
+    const mat = new THREE.MeshStandardMaterial({ color: '#fbf5e8', roughness: 0.55 })
+    return { geos, mat }
+  }, [markerGroups])
+  useEffect(
+    () => () => {
+      markerRes.geos.forEach((g) => g.dispose())
+      markerRes.mat.dispose()
+    },
+    [markerRes],
+  )
 
   const res = useMemo(() => {
     const box = new THREE.BoxGeometry(1, 1, 1)
@@ -242,6 +318,19 @@ export function Buildings({ model, visible, selectedId, hoveredId, interactive, 
         dummy.updateMatrix()
         c!.setMatrixAt(j, dummy.matrix)
       })
+      for (const [sym, ids] of markerGroups) {
+        const m = markerRefs.current.get(sym)
+        if (!m) continue
+        ids.forEach((id, j) => {
+          const b = buildings[id]
+          const k = anim.f[id] / FOOT
+          dummy.position.set(b.x, anim.h[id] + (b.negative ? 0.55 : 0), b.z)
+          dummy.scale.set(k, k, k)
+          dummy.updateMatrix()
+          m.setMatrixAt(j, dummy.matrix)
+        })
+        m.instanceMatrix.needsUpdate = true
+      }
       if (s) s.instanceMatrix.needsUpdate = true
       if (p) p.instanceMatrix.needsUpdate = true
       if (c) c.instanceMatrix.needsUpdate = true
@@ -293,6 +382,18 @@ export function Buildings({ model, visible, selectedId, hoveredId, interactive, 
           {...handlers(plotIds)}
         />
       )}
+      {markerGroups.map(([sym, ids]) => (
+        <instancedMesh
+          key={`m${sym}-${ids.length}-${buildings.length}`}
+          ref={(m) => {
+            markerRefs.current.set(sym, m)
+          }}
+          args={[markerRes.geos.get(sym)!, markerRes.mat, ids.length]}
+          castShadow={shadows}
+          frustumCulled={false}
+          raycast={() => null}
+        />
+      ))}
       {capIds.length > 0 && (
         <instancedMesh
           key={'c' + key}

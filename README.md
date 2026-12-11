@@ -37,14 +37,14 @@ src/ui/     landing, importer, workspace, mapping, legend, detail, table
 ```
 The renderer receives only a `CityModel`; the mapping engine knows nothing about Three.js. Future worlds (warehouse, galaxy…) can reuse `core/` unchanged.
 
-Rendering: one `InstancedMesh` for buildings, one for hatched missing-value plots, one for ▼ caps. Floor-band shading uses constant world-space pitch (doubles as a measuring cue). Animations only run while something is moving (`frameloop="demand"`); reduced-motion snaps instantly. Geometries, materials and textures are disposed on unmount.
+Rendering: one `InstancedMesh` for buildings, one for hatched missing-value plots, one for ▼ caps, and one per category for rooftop markers. Floor-band shading uses constant world-space pitch (doubles as a measuring cue). Animations only run while something is moving (`frameloop="demand"`); reduced-motion snaps instantly. Geometries, materials and textures are disposed on unmount.
 
 ## Mapping conventions
 - **Label** – building name column (default: most unique text column; else “Row N”).
 - **Height** – numeric column. Zero baseline. *Linear* (default) or *square root* (area-like; read exact values on the ruler). The tallest value sets the top of the scale; nothing is clipped, so outliers stay visible.
 - **Negative values** – *absolute* (default): height = |value| plus an inverted ▼ cap on the roof, repeated in tooltip/table/legend; or *exclude* (announced).
 - **Missing values** – never zero. Shown as hatched flat plots (or hidden, announced). A group whose values are all missing has no value.
-- **Color** – numeric/date → warm sequential gradient (min→max of what’s shown); category → up to 7 colors (6 + “Other” when there are more values), each with a glyph so color isn’t the only cue. Missing → neutral grey with a legend entry.
+- **Color** – numeric/date → warm sequential gradient (min→max of what’s shown); category → up to 7 colors (6 + “Other” when there are more values), each with a glyph in legend/tooltip/table and a matching 3D rooftop marker (dome, cube, spire, diamond, star, plus, hex, ring), so color isn’t the only cue. Missing → neutral grey with a legend entry.
 - **Districts** – clusters buildings by a column. Position only; it does not claim a relationship. Streets and pads are decorative.
 - **Group into buildings by** – explicit aggregation: one building per distinct value; height = sum / average / median / min / max / row count; color = mean (numeric) or most common (category).
 - **Units** – `$ ₹ € £ ¥`, `%`, and `k/m/b` suffixes are parsed; `$`/`%` are kept as display prefix/suffix. Percent values stay as written (45% → 45).
@@ -65,7 +65,7 @@ Measured in Node: 100k rows parse+infer ≈ 0.26 s, 5,000-building model ≈ 16 
 
 ## Limitations
 - CSV only (also reads tab/semicolon-delimited text). No JSON/Excel yet.
-- Categorical glyphs are in legend/tooltip/table/detail; rooftops only mark negatives.
+- Rooftop markers are small, so they’re best read when zoomed in; at city scale rely on the legend, tooltip and table. The marker shapes are approximations of the glyphs (e.g. ★ is a crossed-diamond).
 - Ambiguous `01/02/2024` dates are read month-first unless another value in the column proves day-first.
 - Not tested on real GPUs, Safari, Firefox, physical phones or screen readers.
 - Later phases (other worlds, export, save/load, time series) are intentionally not built.

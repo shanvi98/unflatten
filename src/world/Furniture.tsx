@@ -125,7 +125,7 @@ export function SelectionBox({ model, id }: { model: CityModel; id: number | nul
   if (id === null) return null
   const b = model.buildings[id]
   if (!b) return null
-  const h = Math.max(b.height, 0.06) + (b.negative ? 0.55 : 0)
+  const h = Math.max(b.height, 0.06) + (b.negative ? 0.55 : 0) + (b.symbol && b.symbol !== '·' && !b.missing ? 0.7 : 0)
   return (
     <lineSegments geometry={geo} position={[b.x, 0, b.z]} scale={[FOOT + 0.1, h + 0.05, FOOT + 0.1]}>
       <lineBasicMaterial color={INK} />

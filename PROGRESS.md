@@ -22,7 +22,7 @@
 - Missing height → hatched flat plot (toggle: hide). Never zero. All-missing group → no value.
 - Over 5,000 buildings: labelled deterministic sample by default, one-click aggregate-by banner.
 - `frameloop="demand"` in the workspace (battery); landing preview runs continuously unless reduced motion.
-- Colors: warm sequential ramp (monotonic luminance) + 7-color categorical palette + "Other"; categories also get glyphs (● ■ ▲ ◆ ★ ✚ ⬢ ○).
+- Colors: warm sequential ramp (monotonic luminance) + 7-color categorical palette + "Other"; categories also get glyphs (● ■ ▲ ◆ ★ ✚ ⬢ ○) shown in legend/tooltip/table AND as matching 3D rooftop markers (added after MVP sign-off; checked visually at close range only, not at 5,000-building scale).
 - Model choice: whole build done by a single Sonnet-class session; no subagents were spawned (work was tightly coupled, handoff cost > benefit).
 
 ## Test results (latest)
@@ -34,7 +34,7 @@
 - Real-GPU frame rate (only software WebGL available); Safari/Firefox; physical phone/touch gestures; screen readers.
 - WebGL context-loss handler is coded but not exercised. (WebGL-unavailable fallback *was* verified: Chrome with WebGL disabled → landing/workspace show a message, table + row selection + detail still work, no errors.)
 - Reduced-motion branch verified by code reading only.
-- Categorical symbols appear in legend/tooltip/table/detail, not on rooftops in 3D.
+- Rooftop category markers added (post-MVP polish); verified visually at close range only, not at 5,000-building scale.
 - Not deployed. No claim of a live URL.
 
 ## Blockers
