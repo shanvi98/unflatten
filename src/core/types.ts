@@ -1,0 +1,166 @@
+/** Shared, rendering-independent types for the Unflatten data pipeline. */
+
+export type ColumnType = 'number' | 'category' | 'date' | 'text'
+
+export const LIMITS = {
+  /** Largest file accepted, in bytes. */
+  maxFileBytes: 15 * 1024 * 1024,
+  /** Most data rows parsed. */
+  maxRows: 100_000,
+  maxColumns: 100,
+  /** Most buildings the 3D scene draws. Larger inputs must be aggregated or sampled. */
+  maxObjects: 5_000,
+} as const
+
+/** Header names plus untouched cell strings, as read from the file. */
+export interface RawTable {
+  fileName: string
+  headers: string[]
+  rows: string[][]
+}
+
+export interface ValueFormat {
+  prefix: string
+  suffix: string
+}
+
+export interface Column {
+  index: number
+  name: string
+  type: ColumnType
+  /** Parsed numbers (number columns) or epoch-ms UTC (date columns); null = missing/unparseable. */
+  nums: (number | null)[]
+  /** Trimmed strings (category/text columns); null = missing. */
+  strs: (string | null)[]
+  format: ValueFormat
+  /** For ambiguous day/month dates: which reading was applied. */
+  dateOrder?: 'dmy' | 'mdy' | 'ymd' | 'named'
+  /** Count of non-missing cells that could not be read as this column's type. */
+  unparseable: number
+}
+
+export interface Table {
+  fileName: string
+  rowCount: number
+  columns: Column[]
+  raw: RawTable
+}
+
+export interface ColumnProfile {
+  name: string
+  type: ColumnType
+  count: number
+  missing: number
+  distinct: number
+  min: number | null
+  max: number | null
+  mean: number | null
+  median: number | null
+  negatives: number
+  zeros: number
+  integers: boolean
+  /** Looks like a row counter (unique consecutive integers). */
+  sequential: boolean
+  top: { value: string; count: number }[]
+}
+
+export type Aggregation = 'sum' | 'mean' | 'median' | 'min' | 'max' | 'count'
+export type HeightScale = 'linear' | 'sqrt'
+
+/** The renderer-independent description of how columns become a city. */
+export interface Mapping {
+  /** Column naming each building. null = "Row N". */
+  label: string | null
+  height: { column: string | null; aggregation: Aggregation; scale: HeightScale }
+  /** Column driving color: numeric/date → gradient, category → palette. */
+  color: string | null
+  /** Column that clusters buildings into districts (rows stay separate buildings). */
+  district: string | null
+  /** If set, one building per distinct value of this column (explicit aggregation). */
+  aggregateBy: string | null
+  /** How signed height values are shown. */
+  negatives: 'absolute' | 'exclude'
+  /** How records with a missing height value are shown. */
+  missing: 'plot' | 'hide'
+}
+
+export interface Building {
+  id: number
+  label: string
+  /** Source row indices (1 for record mode, ≥1 when aggregated). */
+  rows: number[]
+  /** Metric behind the height, signed; null when missing. */
+  value: number | null
+  /** World-space height (≥ 0). */
+  height: number
+  negative: boolean
+  missing: boolean
+  district: number
+  /** Raw color driver: category string, numeric, or null when missing/unmapped. */
+  colorValue: string | number | null
+  color: string
+  /** Legend entry label this building falls under ('' when color is unmapped). */
+  colorKey: string
+  /** Glyph shown beside the color in legend, tooltip and table (non-color cue). */
+  symbol: string
+  x: number
+  z: number
+}
+
+export interface District {
+  id: number
+  name: string
+  count: number
+  cx: number
+  cz: number
+  width: number
+  depth: number
+}
+
+export interface LegendEntry {
+  label: string
+  color: string
+  symbol: string
+  count: number
+}
+
+export interface HeightLegend {
+  title: string
+  detail: string
+  max: number
+  column: string | null
+  format: ValueFormat
+  ticks: { value: number; height: number }[]
+  mapped: boolean
+}
+
+export interface ColorLegend {
+  kind: 'none' | 'numeric' | 'category'
+  title: string
+  min?: number
+  max?: number
+  isDate?: boolean
+  format?: ValueFormat
+  stops?: string[]
+  entries: LegendEntry[]
+  missingCount: number
+}
+
+export interface Notice {
+  level: 'info' | 'warn'
+  code: 'sampled' | 'excluded-negative' | 'missing-height' | 'aggregated' | 'collapsed-categories' | 'uniform-height' | 'other-bucket'
+  message: string
+}
+
+export interface CityModel {
+  buildings: Building[]
+  districts: District[]
+  height: HeightLegend
+  color: ColorLegend
+  notices: Notice[]
+  /** Plain-language explanations of encodings, for the legend. */
+  explanations: string[]
+  /** Outer extent of the layout, for cameras. */
+  extent: { width: number; depth: number; maxHeight: number }
+  stats: { sourceRows: number; buildings: number; sampled: boolean; aggregated: boolean }
+}
