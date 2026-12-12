@@ -6,6 +6,7 @@ import type { World } from '../core/worlds'
 import { THEMES } from './themes'
 import { CATEGORY_SYMBOLS, MISSING_COLOR, MISSING_SYMBOL, OTHER_SYMBOL } from '../core/model'
 import { FOOT, PLOT_H, SLAB } from './constants'
+import { contactTexture } from './textures'
 
 interface Props {
   world: World
@@ -18,34 +19,88 @@ interface Props {
   shadows: boolean
   onHover: (id: number | null, x: number, y: number) => void
   onSelect: (id: number | null) => void
+  onFocus?: (id: number) => void
 }
 
-/** Adds constant-pitch floor bands to side faces (also a measuring cue) and a soft base shade. */
-function patchMaterial(mat: THREE.MeshStandardMaterial, pitch = 0.32, strength = 0.2) {
+interface Facade {
+  /** Floor pitch in world units. Constant everywhere, so the seams double as a measuring cue. */
+  pitch: number
+  /** How much darker the floor seams are. */
+  seam: number
+  /** Glazed window panes between the seams (city). */
+  windows?: boolean
+  /** Darker frame at the vertical edges of each face, as a fraction of the face width (crates, racks). */
+  frame?: number
+  /** Lighter parapet coping at the top of the walls and an inset roof (city). */
+  parapet?: boolean
+}
+
+/**
+ * Procedural facade on a unit box (base at y=0): floor seams, windows, frames, parapet and a soft base
+ * shade. It only modulates shading — geometry, footprint and height are untouched, so the top of the
+ * shape is still the value, and every pattern is a darker or lighter shade of the building's own colour.
+ */
+function facadeMaterial(mat: THREE.MeshStandardMaterial, f: Facade) {
+  const n = (v: number) => v.toFixed(3)
+  const key = `facade:${n(f.pitch)}:${n(f.seam)}:${f.windows ? 1 : 0}:${n(f.frame ?? 0)}:${f.parapet ? 1 : 0}`
+  mat.customProgramCacheKey = () => key // onBeforeCompile's source text is identical for every facade
   mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vSide;')
-      .replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
+    const vary = 'varying vec3 vWPos;\nvarying vec3 vLoc;\nvarying float vSide;\nvarying float vTop;\nvarying float vFaceU;\nvarying float vFaceW;\nvarying float vH;'
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${vary}`).replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
         vec4 wp = vec4(transformed, 1.0);
+        float sx = 1.0; float sy = 1.0; float sz = 1.0;
         #ifdef USE_INSTANCING
           wp = instanceMatrix * wp;
+          sx = length(instanceMatrix[0].xyz); sy = length(instanceMatrix[1].xyz); sz = length(instanceMatrix[2].xyz);
         #endif
         wp = modelMatrix * wp;
         vWPos = wp.xyz;
-        vSide = abs(normal.y) < 0.5 ? 1.0 : 0.0;`,
-      )
+        vLoc = position;
+        vSide = abs(normal.y) < 0.5 ? 1.0 : 0.0;
+        vTop = normal.y > 0.5 ? 1.0 : 0.0;
+        bool alongZ = abs(normal.x) > 0.5;
+        vFaceW = alongZ ? sz : sx;
+        vFaceU = (alongZ ? position.z : position.x) * vFaceW;
+        vH = sy;`,
+    )
+    let frag = `
+        float ly = vLoc.y * vH;
+        float fl = fract(vWPos.y / ${n(f.pitch)});
+        float seamMask = smoothstep(0.0, 0.07, fl) * (1.0 - smoothstep(0.93, 1.0, fl));
+        float shade = mix(1.0, ${n(1 - f.seam)} + ${n(f.seam)} * seamMask, vSide);`
+    if (f.frame)
+      frag += `
+        float edge = smoothstep(${n(0.5 - f.frame)}, ${n(0.5 - f.frame + 0.012)}, abs(vFaceU / max(vFaceW, 1e-4)));
+        shade *= mix(1.0, 0.74, edge * vSide);`
+    if (f.parapet)
+      frag += `
+        float tall = step(0.2, vH);
+        float par = vSide * tall * smoothstep(vH - 0.062, vH - 0.05, ly);
+        float rim = max(abs(vLoc.x), abs(vLoc.z));
+        float lip = smoothstep(0.405, 0.425, rim);
+        shade = mix(shade, 1.07, par);
+        shade *= mix(1.0, mix(0.95, 1.05, lip), vTop * tall);`
+    if (f.windows)
+      frag += `
+        float cols = max(2.0, floor(vFaceW / 0.17 + 0.5));
+        float cu = fract((vFaceU / max(vFaceW, 1e-4) + 0.5) * cols);
+        float pane = smoothstep(0.17, 0.25, cu) * (1.0 - smoothstep(0.75, 0.83, cu))
+                   * smoothstep(0.24, 0.32, fl) * (1.0 - smoothstep(0.82, 0.9, fl));
+        // Fade to the panes' average darkness where they would shimmer (far away / grazing angles).
+        float aa = clamp(1.7 - 2.6 * max(fwidth(cu), fwidth(fl)), 0.0, 1.0);
+        float glazed = vSide * step(0.16, ly) * ${f.parapet ? '(1.0 - par)' : '1.0'};
+        float paneMix = mix(0.37, pane, aa) * glazed;
+        shade *= 1.0 - 0.3 * paneMix;
+        gGlass = pane * aa * glazed;`
+    frag += `
+        diffuseColor.rgb *= shade;
+        diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(0.0, 0.45, vWPos.y));`
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying float vSide;')
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        float fl = fract(vWPos.y / ${pitch.toFixed(3)});
-        float line = smoothstep(0.0, 0.07, fl) * (1.0 - smoothstep(0.93, 1.0, fl));
-        diffuseColor.rgb *= mix(1.0, ${(1 - strength).toFixed(3)} + ${strength.toFixed(3)} * line, vSide);
-        diffuseColor.rgb *= mix(0.78, 1.0, smoothstep(0.0, 0.5, vWPos.y));`,
-      )
+      .replace('#include <common>', `#include <common>\n${vary}\nfloat gGlass = 0.0;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>${frag}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, 0.3, gGlass);')
   }
 }
 
@@ -134,15 +189,38 @@ interface Part {
   place: (d: THREE.Object3D, b: Building, h: number, f: number) => void
 }
 
+/** A soft shade on the ground under each object, so things sit on the ground instead of floating. Not data. */
+function contactPart(strength: number, spread: number): Part {
+  return {
+    key: 'contact',
+    geo: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    mat: new THREE.MeshBasicMaterial({ color: '#000000', alphaMap: contactTexture(), transparent: true, opacity: strength, depthWrite: false, toneMapped: false }),
+    colored: false,
+    pick: false,
+    cast: false,
+    place: (d, b, _h, f) => {
+      d.position.set(b.x, 0.008, b.z)
+      d.scale.set(f * spread, 1, f * spread)
+    },
+  }
+}
+
 /** What a record looks like in each world. Heights stay honest: the top of every shape is the value. */
 function makeParts(world: World): Part[] {
+  const parts = shapeParts(world)
+  const t = THEMES[world]
+  if (t.contact > 0) parts.unshift(contactPart(t.contact, world === 'garden' ? 1.35 : 1.75))
+  return parts
+}
+
+function shapeParts(world: World): Part[] {
   const box = () => new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
   const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o)
   const at = (d: THREE.Object3D, b: Building, y: number) => d.position.set(b.x, y, b.z)
   switch (world) {
     case 'warehouse': {
       const crate = std({ roughness: 0.85 })
-      patchMaterial(crate, 0.5, 0.32)
+      facadeMaterial(crate, { pitch: 0.5, seam: 0.3, frame: 0.07 })
       return [
         {
           key: 'pallet', geo: box(), mat: std({ color: '#8b6b43', roughness: 0.9 }), colored: false, pick: false, cast: true,
@@ -155,8 +233,8 @@ function makeParts(world: World): Part[] {
       ]
     }
     case 'datacenter': {
-      const rack = std({ color: '#2d3b49', roughness: 0.4, metalness: 0.4 })
-      patchMaterial(rack, 0.11, 0.18)
+      const rack = std({ color: '#2d3b49', roughness: 0.38, metalness: 0.55 })
+      facadeMaterial(rack, { pitch: 0.11, seam: 0.18, frame: 0.06 })
       return [
         {
           key: 'rack', geo: box(), mat: rack, colored: false, pick: true, cast: true,
@@ -217,8 +295,8 @@ function makeParts(world: World): Part[] {
       ]
     }
     default: {
-      const solid = std({ roughness: 0.82, metalness: 0 })
-      patchMaterial(solid)
+      const solid = std({ roughness: 0.78, metalness: 0 })
+      facadeMaterial(solid, { pitch: 0.32, seam: 0.12, windows: true, parapet: true })
       return [
         { key: 'body', geo: box(), mat: solid, colored: true, pick: true, cast: true, place: (d, b, h, f) => { at(d, b, 0); d.scale.set(f, Math.max(h, 0.0001), f) } },
       ]
@@ -229,7 +307,7 @@ function makeParts(world: World): Part[] {
 const tmpColor = new THREE.Color()
 const dummy = new THREE.Object3D()
 
-export function Buildings({ world, model, visible, selectedId, hoveredId, interactive, reduced, shadows, onHover, onSelect }: Props) {
+export function Buildings({ world, model, visible, selectedId, hoveredId, interactive, reduced, shadows, onHover, onSelect, onFocus }: Props) {
   const { buildings } = model
   const theme = THEMES[world]
   const plotRef = useRef<THREE.InstancedMesh>(null)
@@ -267,9 +345,10 @@ export function Buildings({ world, model, visible, selectedId, hoveredId, intera
   const markerRefs = useRef(new Map<string, THREE.InstancedMesh | null>())
   const markerRes = useMemo(() => {
     const geos = new Map(markerGroups.map(([sym]) => [sym, markerGeometry(sym)]))
-    const mat = new THREE.MeshStandardMaterial({ color: '#fbf5e8', roughness: 0.55 })
+    // In dark worlds the glyphs glow faintly so they stay legible; they never take a data colour.
+    const mat = new THREE.MeshStandardMaterial({ color: '#fbf5e8', roughness: 0.55, emissive: '#fbf5e8', emissiveIntensity: theme.dark ? 0.35 : 0 })
     return { geos, mat }
-  }, [markerGroups])
+  }, [markerGroups, theme.dark])
   useEffect(
     () => () => {
       markerRes.geos.forEach((g) => g.dispose())
@@ -283,6 +362,7 @@ export function Buildings({ world, model, visible, selectedId, hoveredId, intera
     () => () => {
       for (const p of parts) {
         p.geo.dispose()
+        if (p.mat instanceof THREE.MeshBasicMaterial) p.mat.alphaMap?.dispose()
         p.mat.dispose()
       }
     },
@@ -466,6 +546,7 @@ export function Buildings({ world, model, visible, selectedId, hoveredId, intera
       }
       if (p) p.instanceMatrix.needsUpdate = true
       if (c) c.instanceMatrix.needsUpdate = true
+      state.gl.shadowMap.needsUpdate = true // shadows are only re-rendered when something moved
     }
     if (moving) state.invalidate()
   })
@@ -485,6 +566,11 @@ export function Buildings({ world, model, visible, selectedId, hoveredId, intera
             if (e.delta > 4) return // was a drag, not a click
             const id = idFromEvent(ids, e)
             if (id !== null && anim.tf[id] > 0) onSelect(id)
+          },
+          onDoubleClick: (e: { stopPropagation: () => void; instanceId?: number }) => {
+            e.stopPropagation()
+            const id = idFromEvent(ids, e)
+            if (id !== null && anim.tf[id] > 0) onFocus?.(id)
           },
         }
       : {}

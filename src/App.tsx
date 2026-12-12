@@ -32,6 +32,10 @@ function stageFromHash(): Stage {
 
 export default function App() {
   const [stage, setStage] = useState<Stage>(stageFromHash)
+  // Each stage starts at the top (on short screens the previous page's scroll would otherwise carry over).
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [stage.kind])
   const [pending, setPending] = useState<{ raw: RawTable; warnings: string[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [session, setSession] = useState(1)

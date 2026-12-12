@@ -19,10 +19,11 @@ Node 20+ recommended (developed on Node 22).
 1. **Try a demo** (three synthetic datasets, labelled *Sample data*) or **Upload** a CSV or JSON file (drop or choose it).
 2. For uploads, review the preview and detected column types; fix any that are wrong.
 3. Adjust **Mapping** on the left. Hover for a tooltip, click a building (or table row) for all original values, use **Filter** and the search box, switch **World / Table**.
-4. Camera: drag = orbit, right-drag/two-finger = pan, wheel/pinch = zoom. Views: Perspective, Isometric and Plan (orthographic, for fair comparison). Ruler beside the city shows exact heights.
+4. Camera: drag = orbit, right-drag/two-finger = pan, wheel/pinch = zoom (toward the pointer), double-click a building to fly to it. Views: Perspective, Isometric and Plan (orthographic, for fair comparison). The home view is fitted to the viewport; Reset returns to it. Ruler beside the city shows exact heights.
 5. Pick a **World** (City, Warehouse, Data center, Garden, Galaxy). Same data, same mapping, same legend; only the shapes change.
 6. **Save & export** (top right): save/load settings, export a PNG or standalone HTML, or share a sample.
-7. Keyboard (focus the 3D area): `← →` step through buildings, `F` focus, `R` reset, `+ −` zoom, `1 2 3` views, `Esc` clear.
+7. **Present** (⛶ in the 3D toolbar, or `P`): the world fills the screen (real fullscreen where the browser allows it, a full-window overlay otherwise, e.g. iPhone Safari). `H` or *Hide controls* collapses the toolbar; the legend, sampling notice and a caption with the file name and counts stay visible. Selecting a building shows its details in a floating card.
+8. Keyboard (focus the 3D area): `← →` step through buildings, `F` focus, `R` reset, `+ −` zoom, `1 2 3` views, `P` present, `H` hide/show controls while presenting, `Esc` clear the selection, then leave presentation.
 
 ## Architecture
 ```
@@ -45,7 +46,15 @@ src/ui/     landing, importer, workspace, mapping, legend, detail, table, timeli
 ```
 The renderer receives only a `CityModel`; the mapping engine knows nothing about Three.js. Every world reuses `core/` unchanged: a world is a list of instanced parts (`makeParts` in `src/world/Buildings.tsx`) plus a theme (`src/world/themes.ts`). Dark worlds ask the model for a brighter palette so colors stay distinguishable, and the legend matches.
 
-Rendering: one `InstancedMesh` for buildings, one for hatched missing-value plots, one for ▼ caps, and one per category for rooftop markers. Floor-band shading uses constant world-space pitch (doubles as a measuring cue). Animations only run while something is moving (`frameloop="demand"`); reduced-motion snaps instantly. Geometries, materials and textures are disposed on unmount.
+Rendering: one `InstancedMesh` for buildings, one for hatched missing-value plots, one for ▼ caps, and one per category for rooftop markers. Animations only run while something is moving (`frameloop="demand"`); reduced-motion snaps instantly (including camera moves). Geometries, materials and textures are disposed on unmount.
+
+Look and feel, all decoration, none of it data:
+- Facades are procedural shading on the same box (`facadeMaterial` in `Buildings.tsx`): floor seams at a constant world-space pitch (still a measuring cue), windows, a parapet and inset roof in the City; plank frames on crates; panel frames on racks. Patterns only darken or lighten the building's own colour, never change its shape, so the top of every shape is still the value.
+- Lighting: sun with soft PCF shadows, hemisphere fill, and a faint studio reflection from three.js's procedural `RoomEnvironment` (generated in the browser, no files or network). The canvas stays untone-mapped (`flat`) so palette colours match the legend.
+- Ground: a maquette-style base with a soft shadow on the page, kerbs (City) or timber bed edges (Garden) on the pad edges, outside every footprint, and soft contact shading under each object. The Galaxy has a distant star field. Fog starts beyond the far edge of the model at its home view, so it never tints the data.
+- Camera: the home pose is fitted to the viewport (steeper on portrait phones) and re-fitted on resize while you haven't moved it; changing mappings doesn't move a camera you've positioned. Focus, reset, zoom and view changes ease along an orbit around the target; panning is bounded to the model.
+
+Performance: shadows are rendered only when something in the scene changes, never for camera moves. The pixel ratio is capped by a pixel budget (about 4.2 MP for the workspace), so fullscreen on large high-density displays doesn't render 4× the pixels. District and ruler labels are plain DOM positioned once per rendered frame (no per-label React roots). The landing preview stops animating when it's scrolled out of view.
 
 ## Mapping conventions
 - **Label** – building name column (default: most unique text column; else “Row N”).
@@ -69,7 +78,7 @@ Rendering: one `InstancedMesh` for buildings, one for hatched missing-value plot
 | Columns | 100 | Rejected with a message |
 | Buildings drawn | 5,000 | Labelled deterministic sample, with a banner offering aggregation |
 
-Measured in Node: 100k rows parse+infer ≈ 0.26 s, 5,000-building model ≈ 16 ms. Browser frame rate was only measured under software WebGL, which isn’t representative; the 5,000 limit is a conservative guess for typical laptops, not a benchmarked guarantee.
+Measured in Node: 100k rows parse+infer ≈ 0.26 s, 5,000-building model ≈ 16 ms. In Chrome on an Apple M1 (Metal), orbiting a 5,000-building city held a 60 fps median frame interval. That is one fast integrated GPU, not a range of devices: the 5,000 limit is still a conservative guess for typical laptops, not a benchmarked guarantee.
 
 ## Testing
 `npm test` runs 50 unit tests (parsing edge cases, number/date inference, profiling, recommendation, height scaling, negatives, missing values, aggregation, sampling, color palette, layout, filters, performance guard, plus JSON input, relationship links, dark palettes, the timeline, project files and share links). A scripted Chrome session also exercised the real workflow (see `PROGRESS.md` for exactly what was and wasn’t covered).
@@ -81,7 +90,7 @@ Measured in Node: 100k rows parse+infer ≈ 0.26 s, 5,000-building model ≈ 16 
 - Garden, Galaxy and Data-center layouts reuse the city layout and are decorative beyond that: positions mean grouping, nothing else.
 - Rooftop markers are small, so they’re best read when zoomed in; at city scale rely on the legend, tooltip and table. The marker shapes are approximations of the glyphs (e.g. ★ is a crossed-diamond).
 - Ambiguous `01/02/2024` dates are read month-first unless another value in the column proves day-first.
-- Not tested on real GPUs, Safari, Firefox, physical phones or screen readers.
+- Tested on one real GPU (Apple M1, Chrome). Not tested on Safari, Firefox, physical phones, low-end GPUs or screen readers.
 
 ## Saving, exporting and sharing
 - **Settings** can be saved in this browser (`localStorage`, keyed by the file's column names) or downloaded as a `.unflatten.json` project. They contain the world, camera view, mapping, column-type fixes and timeline choice, never rows.

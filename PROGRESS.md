@@ -26,6 +26,16 @@
 - [x] "Larger dataset aggregation": already covered by group-by aggregation + labelled sampling (MVP); no further change
 - [ ] AI-assisted recommendations: **not built on purpose** (needs paid API or heavy in-browser model; privacy/cost rules)
 
+## Refinement pass (2026-12-12, after deployment): visuals, presentation, responsiveness, performance
+- [x] Procedural facades (`facadeMaterial`): City windows + parapet + inset roof; crate frames; rack panel frames. Shading only — geometry/height/footprint unchanged. Fixed a latent bug: three.js cached facade programs by `onBeforeCompile` source text, so city/crate/rack patterns could share one program; now keyed by `customProgramCacheKey`.
+- [x] Lighting: soft PCF shadows (`shadow.radius`, `shadow.intensity` per world), procedural `RoomEnvironment` reflections (local, no network), unlit page-coloured ground field, CSS vignette. R3F's default `PCFSoftShadowMap` is removed in three r187 (it fell back with a warning) — now `shadows="percentage"`.
+- [x] Miniature-world details: maquette base with lip and soft shadow, kerbs (City) / timber bed edges (Garden) on pad edges outside footprints, contact shading under each object, Galaxy star field, faint marker glow in dark worlds. Fog now starts beyond the model at its home pose.
+- [x] Camera: viewport-fitted home pose (skyline-aware, recentred; steeper on portrait), eased spherical transitions for focus/reset/zoom/view, arrival swing, zoom-to-cursor, bounded panning, double-click to focus, focus looks down over taller neighbours. Mapping changes no longer snap the camera home; resizes re-fit only while the user hasn't moved it.
+- [x] Presentation mode (⛶ / `P`): Fullscreen API with CSS overlay fallback; `H` collapses controls; legend, sampling banner and a file/count caption stay; floating detail card; `Esc` clears selection then exits.
+- [x] Responsive: single scrollable toolbar row and compact header on phones, legend collapsed by default on small screens, zoom buttons hidden on touch, landscape-phone layout, `100dvh`, workspace opens scrolled to top.
+- [x] Performance: shadow map re-rendered only on scene changes (not camera moves); pixel-ratio budget (4.2 MP workspace / 1.6 MP preview); Drei `Html` labels replaced by one DOM overlay projected per rendered frame (also removed the dev-mode "synchronously unmount a root" console errors); landing preview pauses when off-screen.
+- No new dependencies. Bundle +~2.5 KB gzip.
+
 ## Decisions
 - Worlds are data (parts + theme), not forks of the scene. Heights stay honest everywhere: the top of the shape is the value; Garden reads to the bloom centre (documented in the legend).
 - Link endpoints must equal building labels exactly; half a link draws nothing. Weighted by sum of a numeric column or row count; 300 heaviest drawn.
@@ -44,6 +54,8 @@
 
 ## Test results (latest)
 - `npm run typecheck` ✔ · `npm run lint` ✔ · `npm test` ✔ 50 tests · `npm run build` ✔
+- Refinement pass, scripted Chrome with a **real GPU** (Apple M1, ANGLE/Metal), 1440×900, 1024×768, 390×844 and 844×390 (touch): all five worlds; perspective/iso/plan; landing preview; presentation enter → select → focus → hide controls → Esc ×2 exits; phone presentation (Hide/Exit first in toolbar); camera unchanged after a mapping change; reduced-motion focus is instant; PNG export (data center) correct; no horizontal overflow on phone. Zero console errors, zero external requests.
+- 5,000-building upload, orbit (DPR 2): 60 fps median frame interval for both the previous build and this one (the scripted pointer pacing limits the measurement); draw calls per rendered frame 30 → 27 despite more scene objects, because the shadow pass no longer runs during camera moves.
 - 100k-row CSV: parse+infer ≈ 0.26 s; 5,000-building model ≈ 16 ms (Node).
 - Browser (Chrome 1440×900 and 390×844 emulated, software WebGL): demo → hover tooltip → click → detail with original values → focus; keyboard stepping; table + search filter agree (8 of 160); legend-toggle filter (113 of 160); mapping changes update legend; numeric color ramp; isometric/plan; aggregation; 6 bad-input uploads show explicit errors (unclosed quote, empty, header-only, .xlsx, 16 MB, ragged warning); 7,000-row file → sample banner → aggregate by column (40 buildings). Zero console errors; zero requests outside localhost.
 - Browser, later phases (Chrome, software WebGL, 1440×900 and 390×844): all five worlds render; timeline slider/mode/play and off; PNG and standalone-HTML downloads (HTML opened from file://: 0 errors, 0 network requests, hover/click detail works); project download → switch world → load restores it; save/restore in browser; share link opens the sample in the shared world; JSON upload (nested + arrays warnings, 48 racks); flows CSV with links (43 links, 1 unresolved row announced, detail panel lists links, legend explains them); mobile has no horizontal overflow. Zero console errors and zero external requests throughout.
@@ -51,7 +63,9 @@
 ## Not tested / known gaps
 - Later phases: real-GPU performance of 300 link tubes + packets, Safari/Firefox, touch gestures, screen readers; standalone HTML only checked in Chrome; clipboard fallback path (clipboard blocked) not exercised; very large JSON (near 15 MB).
 - Warehouse packets keep the scene rendering continuously while links exist (battery); not measured.
-- Real-GPU frame rate (only software WebGL available); Safari/Firefox; physical phone/touch gestures; screen readers.
+- Frame rate on low-end / mobile GPUs (only an M1 measured); Safari/Firefox; physical phone/touch gestures; screen readers.
+- Presentation mode: real Fullscreen API exit via the browser's own UI was exercised only in headless Chrome; iPhone Safari CSS fallback not checked on a device.
+- Ruler/district labels are DOM overlays without occlusion (as the previous Drei `Html` labels were): from some angles they draw over buildings.
 - WebGL context-loss handler is coded but not exercised. (WebGL-unavailable fallback *was* verified: Chrome with WebGL disabled → landing/workspace show a message, table + row selection + detail still work, no errors.)
 - Reduced-motion branch verified by code reading only.
 - Rooftop category markers added (post-MVP polish); verified visually at close range only, not at 5,000-building scale.

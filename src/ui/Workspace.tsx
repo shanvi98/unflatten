@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Papa from 'papaparse'
 import { buildTable } from '../core/infer'
 import { applyFilters, NO_FILTERS, type Filters } from '../core/filter'
@@ -76,6 +76,45 @@ export function Workspace({ raw, sample, sampleId, initialOverrides, initialProj
   const webgl = useMemo(() => hasWebGL(), [])
   const showWorld = webgl && !sceneError
   const stageRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  // ---- presentation mode: the world fills the screen; controls collapse, the legend stays ----
+  const [present, setPresent] = useState(false)
+  const [chrome, setChrome] = useState(true)
+  const inFullscreen = useRef(false)
+  const enterPresent = () => {
+    setPresent(true)
+    setChrome(true)
+    setTab('world')
+    setPanelOpen(false)
+    const el = rootRef.current
+    // Real fullscreen where the browser allows it; otherwise the CSS overlay alone (e.g. iPhone Safari).
+    if (el && document.fullscreenEnabled && !document.fullscreenElement)
+      el.requestFullscreen({ navigationUI: 'hide' }).then(() => { inFullscreen.current = true }, () => {})
+    requestAnimationFrame(() => {
+      stageRef.current?.focus({ preventScroll: true })
+      stageRef.current?.querySelector('.stage-top')?.scrollTo({ left: 0 })
+    })
+  }
+  const exitPresent = () => {
+    setPresent(false)
+    setChrome(true)
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    inFullscreen.current = false
+  }
+  useEffect(() => {
+    const onFs = () => {
+      if (document.fullscreenElement || !inFullscreen.current) return
+      inFullscreen.current = false // left fullscreen with Esc or the browser's own control
+      setPresent(false)
+      setChrome(true)
+    }
+    document.addEventListener('fullscreenchange', onFs)
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs)
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    }
+  }, [])
 
   const cmd = useCallback((kind: CameraCommand['kind'], id?: number) => setCommand({ kind, id, nonce: ++nonce.current }), [])
   const select = useCallback((id: number | null) => setSel(id === null ? null : { model, id }), [model])
@@ -188,7 +227,15 @@ export function Workspace({ raw, sample, sampleId, initialOverrides, initialProj
     const k = e.key
     if (k === 'ArrowRight' || k === 'ArrowDown') { e.preventDefault(); stepSel(1) }
     else if (k === 'ArrowLeft' || k === 'ArrowUp') { e.preventDefault(); stepSel(-1) }
-    else if (k === 'Escape') select(null)
+    else if (k === 'Escape') {
+      if (selectedId !== null) select(null)
+      else if (present) exitPresent()
+    }
+    else if (k === 'p' || k === 'P') {
+      if (present) exitPresent()
+      else if (showWorld) enterPresent()
+    }
+    else if ((k === 'h' || k === 'H') && present) setChrome((c) => !c)
     else if ((k === 'f' || k === 'F') && selectedId !== null) cmd('focus', selectedId)
     else if (k === 'r' || k === 'R') cmd('reset')
     else if (k === '+' || k === '=') cmd('zoomIn')
@@ -204,7 +251,7 @@ export function Workspace({ raw, sample, sampleId, initialOverrides, initialProj
   const selected = selectedId !== null ? model.buildings[selectedId] : null
 
   return (
-    <div className="ws">
+    <div className={`ws${present ? ' present' : ''}${present && !chrome ? ' chrome-off' : ''}`} ref={rootRef}>
       <header className="ws-bar">
         <button className="wordmark btn-reset" onClick={onExit} aria-label="Unflatten home"><span className="mark" aria-hidden>▤</span> Unflatten</button>
         <div className="ws-title">
@@ -242,6 +289,7 @@ export function Workspace({ raw, sample, sampleId, initialOverrides, initialProj
                 world={world} onCapture={(c) => { captureRef.current = c }}
                 model={model} visible={visible} selectedId={selectedId} hoveredId={hoveredId}
                 view={view} command={command} hideShadows={view === 'plan'} onHover={hover} onSelect={select} onError={setSceneError}
+                onFocus={(id) => { select(id); cmd('focus', id) }}
               />
             </Suspense>
           ) : (
@@ -272,13 +320,34 @@ export function Workspace({ raw, sample, sampleId, initialOverrides, initialProj
               </div>
             )}
             {showWorld && tab === 'world' && (
-              <div className="seg" role="group" aria-label="Camera controls">
-                <button onClick={() => cmd('zoomIn')} aria-label="Zoom in">＋</button>
-                <button onClick={() => cmd('zoomOut')} aria-label="Zoom out">−</button>
+              <div className="seg seg-camera" role="group" aria-label="Camera controls">
+                <button className="zoom-btn" onClick={() => cmd('zoomIn')} aria-label="Zoom in">＋</button>
+                <button className="zoom-btn" onClick={() => cmd('zoomOut')} aria-label="Zoom out">−</button>
                 <button onClick={() => cmd('reset')}>Reset</button>
               </div>
             )}
+            {showWorld && (
+              <div className="seg seg-present" role="group" aria-label="Presentation">
+                {present ? (
+                  <>
+                    <button onClick={() => setChrome(false)} title="Hide controls (H)">Hide controls</button>
+                    <button onClick={exitPresent} title="Leave presentation (Esc or P)">Exit</button>
+                  </>
+                ) : (
+                  <button className="icon-btn" onClick={enterPresent} title="Presentation mode (P)" aria-label="Presentation mode"><span aria-hidden>⛶</span></button>
+                )}
+              </div>
+            )}
           </div>
+          {present && !chrome && (
+            <>
+              <button className="chrome-pill" onClick={() => setChrome(true)} title="Show controls (H)">Show controls</button>
+              <div className="present-caption" aria-hidden>
+                <span className="present-file">{raw.fileName}</span>
+                <span>{table.rowCount.toLocaleString()} rows → {shown.toLocaleString()} of {model.buildings.length.toLocaleString()} {info.plural}{sample ? ' · sample data' : ''}</span>
+              </div>
+            </>
+          )}
 
           {sampledNotice && !mapping.aggregateBy && (
             <div className="banner" role="status">
@@ -299,11 +368,16 @@ export function Workspace({ raw, sample, sampleId, initialOverrides, initialProj
           )}
           {toast && <div className="toast" role="status">{toast}</div>}
           <Legend model={model} filters={filters} onFilters={setFilters} />
-          {showWorld && <p className="kbd-hint">← → step · F focus · R reset · + − zoom · 1 2 3 views</p>}
+          {showWorld && <p className="kbd-hint">← → step · F focus · R reset · + − zoom · 1 2 3 views · {present ? 'H controls · Esc exit' : 'P present'}</p>}
 
           {tab === 'table' && (
             <div className="table-overlay">
               <DataTable model={model} table={table} visible={visible} selectedId={selectedId} onSelect={(id) => select(id)} />
+            </div>
+          )}
+          {present && selected && selectedId !== null && (
+            <div className="present-detail">
+              <DetailPanel model={model} table={table} id={selectedId} onClose={() => select(null)} onFocus={() => focus(selectedId)} onStep={stepSel} />
             </div>
           )}
           <Tooltip model={model} table={table} />

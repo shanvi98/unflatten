@@ -11,7 +11,7 @@ interface Props {
 
 export function Legend({ model, filters, onFilters }: Props) {
   const { height: h, color: c } = model
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(() => typeof window === 'undefined' || !window.matchMedia('(max-width: 820px), (max-height: 520px)').matches)
   const negatives = model.buildings.some((b) => b.negative)
   const plots = model.buildings.some((b) => b.missing)
   const fmtC = (v: number) => (c.isDate ? formatDate(v) : formatNumber(v, c.format, 'compact'))
