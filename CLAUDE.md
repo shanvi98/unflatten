@@ -15,7 +15,7 @@ Source of truth: `UNFLATTEN.md`. Keep `PROGRESS.md` current (done / decisions / 
 ## Rules that matter
 - Privacy: never send data anywhere. No fetch/XHR/analytics/CDN assets (Drei `Environment`/`Text` load from CDN — don't use them).
 - Honesty: height from zero baseline, nothing clipped; missing ≠ 0 (hatched plot); negatives = |value| + ▼ cap; decoration (ground, streets) carries no meaning; sampling/aggregation always announced.
-- Mapping recommendations use column *shape* only, never column names.
+- Mapping recommendations are shape-first; column names are only a weak generic tie-breaker via `core/hints.ts` (never dataset-specific rules, never overriding shape).
 - Limits live in `LIMITS` (`core/types.ts`). Change there, update README.
 - `src/world/` disables two React-compiler lint rules (imperative Three.js mutation) — intentional.
 - No AI branding or co-author trailers in commits/PRs; don't change git identity.

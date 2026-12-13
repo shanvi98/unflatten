@@ -4,6 +4,7 @@ import type { Aggregation, CityModel, ColorScale, ColumnType, Mapping, RawTable,
 import type { Filters } from '../core/filter'
 import { NO_FILTERS, isFiltering } from '../core/filter'
 import { profileTable } from '../core/profile'
+import { applyPrimary, detectMultiValue } from '../core/multivalue'
 import { recommendScaleFor, type Recommendation } from '../core/mapping'
 import { ColumnTypes } from './Importer'
 
@@ -49,7 +50,24 @@ export function MappingPanel({ table, raw, mapping, model, filters, shown, recom
   const set = (patch: Partial<Mapping>) => onMapping({ ...mapping, ...patch })
   const colName = (n: string, t: string) => `${n}  ·  ${t}`
   const nums = table.columns.filter((c) => c.type === 'number')
-  const colorable = table.columns.filter((c) => c.type === 'number' || c.type === 'date' || c.type === 'category')
+  // Multi-valued text columns ("Drama, Crime") are offered via their first value; picking one turns that on.
+  const multi = useMemo(() => new Set(table.columns.filter((c) => detectMultiValue(c)).map((c) => c.name)), [table])
+  const reduced = useMemo(() => applyPrimary(table, [...multi]), [table, multi])
+  const reducedProfiles = useMemo(() => profileTable(reduced.columns), [reduced])
+  const colorable = reduced.columns.filter((c) => c.type === 'number' || c.type === 'date' || c.type === 'category')
+  const withPrimary = (patch: Partial<Mapping>, name: string | null) =>
+    set({ ...patch, primary: name && multi.has(name) && !mapping.primary.includes(name) ? [...mapping.primary, name] : mapping.primary })
+  const primaryToggle = (name: string | null) =>
+    name && multi.has(name) ? (
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={mapping.primary.includes(name)}
+          onChange={(e) => set({ primary: e.target.checked ? [...mapping.primary, name] : mapping.primary.filter((x) => x !== name) })}
+        />
+        <span>Each cell lists several values; use only the first</span>
+      </label>
+    ) : null
   const grouping = table.columns.filter((c) => profiles[c.index].distinct > 1 && profiles[c.index].distinct <= 2000 && (c.type !== 'number' || profiles[c.index].distinct <= 60))
   const dateCols = table.columns.filter((c) => c.type === 'date')
   const aggregated = mapping.aggregateBy !== null
@@ -128,11 +146,12 @@ export function MappingPanel({ table, raw, mapping, model, filters, shown, recom
         )}
 
         <Field label="Color" help="Numbers and dates → gradient. Categories → palette plus a symbol.">
-          <select value={mapping.color ?? ''} onChange={(e) => set({ color: e.target.value || null, colorScale: recommendScaleFor(table, e.target.value || null).scale })}>
+          <select value={mapping.color ?? ''} onChange={(e) => withPrimary({ color: e.target.value || null, colorScale: recommendScaleFor(table, e.target.value || null).scale }, e.target.value || null)}>
             <option value="">None</option>
             {colorable.map((c) => <option key={c.name} value={c.name}>{colName(c.name, c.type)}</option>)}
           </select>
         </Field>
+        {primaryToggle(mapping.color)}
 
         {colorIsNumber && (
           <Field label="Color scale" help={colorRec.scale === mapping.colorScale ? `Suggested: ${colorRec.reason}.` : `Suggested: ${COLOR_SCALE_LABELS[colorRec.scale]} — ${colorRec.reason}.`}>
@@ -143,13 +162,14 @@ export function MappingPanel({ table, raw, mapping, model, filters, shown, recom
         )}
 
         <Field label="Districts" help="Clusters buildings by a column's value. Position only — not a relationship.">
-          <select value={mapping.district ?? ''} onChange={(e) => set({ district: e.target.value || null })}>
+          <select value={mapping.district ?? ''} onChange={(e) => withPrimary({ district: e.target.value || null }, e.target.value || null)}>
             <option value="">None</option>
-            {table.columns.filter((c) => profiles[c.index].distinct > 1 && profiles[c.index].distinct <= 60).map((c) => (
-              <option key={c.name} value={c.name}>{colName(c.name, `${profiles[c.index].distinct} values`)}</option>
+            {reduced.columns.filter((c) => reducedProfiles[c.index].distinct > 1 && reducedProfiles[c.index].distinct <= 60).map((c) => (
+              <option key={c.name} value={c.name}>{colName(c.name, `${reducedProfiles[c.index].distinct} values`)}</option>
             ))}
           </select>
         </Field>
+        {primaryToggle(mapping.district)}
 
         <details className="why" open={mapping.link.source !== null || mapping.link.target !== null}>
           <summary>Relationships (optional)</summary>

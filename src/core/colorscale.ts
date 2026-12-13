@@ -130,11 +130,15 @@ export function recommendColorScale(values: number[]): { scale: ColorScale; reas
   if (n < 8 || new Set(vals).size < 4 || max === min) return { scale: 'linear', reason: 'too few distinct values to need a transform' }
   const p90 = vals[Math.floor(0.9 * (n - 1))]
   const share = (p90 - min) / (max - min)
-  if (share >= 0.3) return { scale: 'linear', reason: 'values are spread across the whole range' }
-  const pct = Math.round(share * 100)
-  const squeezed = `90% of values sit in the lowest ${pct}% of the range, so a linear ramp would look almost uniform`
+  const mid = (vals[(n - 1) >> 1] - min) / (max - min)
+  if (share >= 0.3 && mid >= 0.1) return { scale: 'linear', reason: 'values are spread across the whole range' }
+  const squeezed =
+    share < 0.3
+      ? `90% of values sit in the lowest ${Math.max(1, Math.round(share * 100))}% of the range`
+      : `half of the values sit in the lowest ${Math.max(1, Math.round(mid * 100))}% of the range`
+  const squeezedFull = `${squeezed}, so a linear ramp would look almost uniform`
   const c = vals.reduce((m, v) => (v !== 0 && Math.abs(v) < m ? Math.abs(v) : m), Infinity)
   const logged = vals.map((v) => (min > 0 ? log10(v) : symlog(v, Number.isFinite(c) ? c : 1)))
-  if (Math.abs(skewness(logged)) <= 1) return { scale: 'log', reason: `${squeezed}; the spread is multiplicative, which a logarithmic scale evens out` }
-  return { scale: 'quantile', reason: `${squeezed}; the shape is uneven, so colors are assigned by rank` }
+  if (Math.abs(skewness(logged)) <= 1) return { scale: 'log', reason: `${squeezedFull}; the spread is multiplicative, which a logarithmic scale evens out` }
+  return { scale: 'quantile', reason: `${squeezedFull}; the shape is uneven, so colors are assigned by rank` }
 }

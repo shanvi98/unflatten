@@ -78,6 +78,11 @@ export interface Mapping {
   color: string | null
   /** Ramp scaling for a numeric color column (ignored for dates and categories). */
   colorScale: ColorScale
+  /**
+   * Multi-valued text columns ("Drama, Crime") reduced to their first value wherever they are used
+   * as color, district or group. Original cells are untouched.
+   */
+  primary: string[]
   /** Column that clusters buildings into districts (rows stay separate buildings). */
   district: string | null
   /** If set, one building per distinct value of this column (explicit aggregation). */

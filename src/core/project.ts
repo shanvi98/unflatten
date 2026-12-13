@@ -44,6 +44,7 @@ export function readMapping(v: unknown): Mapping | null {
     color: strOrNull(v.color),
     colorScale: v.colorScale === 'log' || v.colorScale === 'quantile' ? v.colorScale : 'linear',
     district: strOrNull(v.district),
+    primary: Array.isArray(v.primary) ? v.primary.filter((x): x is string => typeof x === 'string').slice(0, 50) : [],
     aggregateBy: strOrNull(v.aggregateBy),
     negatives: v.negatives === 'exclude' ? 'exclude' : 'absolute',
     missing: v.missing === 'hide' ? 'hide' : 'plot',

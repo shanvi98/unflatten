@@ -1,5 +1,6 @@
 import { columnByName } from './infer'
 import { formatDate, formatNumber, niceTicks } from './format'
+import { applyPrimary } from './multivalue'
 import { sampleIndices } from './rng'
 import { makeColorScaler, type ColorScaler } from './colorscale'
 import {
@@ -105,7 +106,8 @@ interface Unit {
 }
 
 /** Build the renderer-independent city model from a typed table and a mapping. */
-export function buildCityModel(table: Table, mapping: Mapping, options: ModelOptions = {}): CityModel {
+export function buildCityModel(source: Table, mapping: Mapping, options: ModelOptions = {}): CityModel {
+  const table = applyPrimary(source, mapping.primary)
   const dark = options.dark === true
   const STOPS = dark ? DARK_STOPS : SEQUENTIAL_STOPS
   const PALETTE = dark ? DARK_CATEGORY_COLORS : CATEGORY_COLORS

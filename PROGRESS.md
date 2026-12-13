@@ -73,5 +73,7 @@
 
 - Color scales (linear / logarithmic / quantile) for numeric color columns: `core/colorscale.ts`, `Mapping.colorScale` (default linear; old projects load as linear). Decisions: scale suggested from distribution shape only (p90 position on linear ramp, then skew of log values); zero/negatives use a symmetric log (disclosed in the legend); dates stay linear; legend shows the transformation note and original-value ticks; tooltips/detail already show raw values. Tested in `colorscale.test.ts` (unit + model integration). Not verified: visual check in a browser of the new legend tick row, PNG/HTML export wording.
 
+- Recommendation engine rewrite (`core/mapping.ts`, `hints.ts`, `multivalue.ts`): height avoids identifiers/calendar years/ranks/narrow-range columns; label avoids lists/links/prose; districts scored by cardinality + balance; multi-valued columns detected and reduced via `Mapping.primary` (checkbox in the panel); per-choice reasons incl. what was skipped. Name hints are a weak tie-breaker (this deliberately relaxes the earlier "shape only" rule at the user's request; CLAUDE.md/README updated). Tests: `recommend.test.ts` (movies, economy, inventory, staff, robustness). Known gap: numbers with unit words ("142 min") are not parsed as numbers, so such a runtime column is treated as text. Not checked in a browser: the new checkbox.
+
 ## Blockers
 None.
