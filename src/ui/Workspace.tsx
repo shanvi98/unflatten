@@ -10,7 +10,7 @@ import { composePng, downloadBlob, safeName } from '../export/png'
 import { buildStandaloneHtml } from '../export/html'
 import { buildCityModel } from '../core/model'
 import { profileTable } from '../core/profile'
-import type { ColumnType, Mapping, RawTable } from '../core/types'
+import type { Mapping, Overrides, RawTable } from '../core/types'
 import type { CameraCommand, ViewMode } from '../world/constants'
 import type { Capture } from '../world/CityScene'
 import { hasWebGL, prefersReducedMotion } from '../world/webgl'
@@ -30,7 +30,7 @@ interface Props {
   sample: boolean
   /** Built-in sample id (the only kind of dataset that can be shared by link). */
   sampleId: string | null
-  initialOverrides: Record<string, ColumnType>
+  initialOverrides: Overrides
   initialProject: Pick<ProjectFile, 'world' | 'view' | 'mapping'> | null
   onExit: () => void
 }

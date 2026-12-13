@@ -329,6 +329,15 @@ export function buildCityModel(source: Table, mapping: Mapping, options: ModelOp
     return (scaleFn(Math.abs(u.value)) / scaleFn(maxAbs)) * Hmax
   }
 
+  /** The cell as written, when it is not just the plain number (so "142 min" and "$1,250.50" stay visible). */
+  const written = (col: Column | null, rows: number[]): string | null => {
+    if (!col || rows.length !== 1 || (col.type !== 'number' && col.type !== 'date')) return null
+    const raw = table.raw.rows[rows[0]]?.[col.index]?.trim()
+    if (!raw || col.nums[rows[0]] === null) return null
+    if (col.type === 'date') return null
+    return Number(raw.replace(/,/g, '')) === col.nums[rows[0]] ? null : raw
+  }
+
   const buildings: Building[] = units.map((u, i) => {
     const c = colorOfUnit.get(i)!
     return {
@@ -341,6 +350,8 @@ export function buildCityModel(source: Table, mapping: Mapping, options: ModelOp
       missing: hasHeight && u.value === null,
       district: 0,
       colorValue: u.colorRaw,
+      valueText: aggregated ? null : written(heightCol, u.rows),
+      colorText: colorNumeric ? written(colorCol, u.rows) : null,
       colorKey: c.key,
       color: c.color,
       symbol: c.symbol,
@@ -384,12 +395,17 @@ export function buildCityModel(source: Table, mapping: Mapping, options: ModelOp
   const { links, linkInfo } = buildLinks(table, mapping, buildings, notices)
 
   // 5. Legends and plain-language explanations.
-  const fmt = heightCol?.format ?? { prefix: '', suffix: '' }
+  // A row count has no unit, even when the column it is grouped over does.
+  const countOnly = aggregated && aggMode === 'count'
+  const fmt = (!countOnly && heightCol?.format) || { prefix: '', suffix: '' }
+  const heightUnit = countOnly ? null : (heightCol?.unit?.label ?? null)
+  const colorUnit = colorNumeric && colorCol?.type === 'number' ? (colorCol.unit?.label ?? null) : null
+  const withUnit = (t: string, unit: string | null) => (unit ? `${t} (${unit})` : t)
   const scaleName = mapping.height.scale === 'sqrt' ? 'square-root' : 'linear'
   const heightTitle = heightCol
     ? aggregated
-      ? `${aggMode === 'count' ? 'Row count' : `${cap(aggMode)} of ${heightCol.name}`} per ${aggCol!.name}`
-      : heightCol.name
+      ? `${aggMode === 'count' ? 'Row count' : withUnit(`${cap(aggMode)} of ${heightCol.name}`, heightUnit)} per ${aggCol!.name}`
+      : withUnit(heightCol.name, heightUnit)
     : aggregated
       ? `Row count per ${aggCol!.name}`
       : 'Height not mapped'
@@ -407,6 +423,7 @@ export function buildCityModel(source: Table, mapping: Mapping, options: ModelOp
     format: fmt,
     ticks,
     mapped: hasHeight,
+    unit: heightUnit,
   }
   if (!hasHeight) {
     notices.push({ level: 'info', code: 'uniform-height', message: 'No height column is selected, so all buildings share one height.' })
@@ -428,11 +445,20 @@ export function buildCityModel(source: Table, mapping: Mapping, options: ModelOp
       `Lines are your relationship data: each runs from the “${mapping.link.source}” building to the “${mapping.link.target}” building, with ${linkInfo.isCount ? 'thickness showing the number of rows' : `thickness showing the sum of “${linkInfo.title}”`}. Only links whose both ends are drawn are shown.`,
     )
   if (scaler && scaler.scale !== 'linear') explanations.push(`Color scale — ${scaler.note} Hover a building for its original value.`)
+  for (const col of [heightCol, colorNumeric ? colorCol : null]) {
+    if (!col || col.type !== 'number') continue
+    if (col.unit?.converted && !(col === heightCol && countOnly))
+      explanations.push(`“${col.name}” was written in several compatible units; every value is converted to ${col.unit.label}. Hover a building to see the value as written.`)
+    if (col.conflicts && !(col === heightCol && countOnly)) {
+      const msg = `${col.conflicts.toLocaleString()} value${col.conflicts > 1 ? 's' : ''} in “${col.name}” use a unit or currency that cannot be combined with the rest${col.unit ? ` (${col.unit.label})` : ''}. They are treated as missing, not converted or zero.`
+      notices.push({ level: 'warn', code: 'units', message: msg })
+    }
+  }
   explanations.push('Ground, aisles and district pads are decorative; positions carry no meaning beyond grouping.')
 
   const colorLegend = {
     kind: colorKind,
-    title: colorCol?.name ?? 'Color not mapped',
+    title: colorCol ? withUnit(colorCol.name, colorUnit) : 'Color not mapped',
     min: cMin,
     max: cMax,
     isDate: colorCol?.type === 'date',
@@ -443,6 +469,7 @@ export function buildCityModel(source: Table, mapping: Mapping, options: ModelOp
     scaleNote: scaler?.note,
     entries: colorEntries,
     missingCount: colorMissing,
+    unit: colorUnit,
   }
 
   return {

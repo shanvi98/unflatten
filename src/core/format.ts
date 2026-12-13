@@ -1,4 +1,4 @@
-import type { Column, ValueFormat } from './types'
+import type { Column, Table, ValueFormat } from './types'
 
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
@@ -13,6 +13,15 @@ export function formatNumber(n: number, f?: ValueFormat, mode: 'full' | 'compact
   }
   const sign = n < 0 ? '−' : ''
   return `${sign}${f?.prefix ?? ''}${body}${f?.suffix ?? ''}`
+}
+
+/** A table cell for display: numbers written with a unit, currency or suffix show as written (sorting still uses the number). */
+export function displayCell(table: Table, col: Column, row: number): string {
+  if (col.type === 'number' && col.nums[row] !== null) {
+    const raw = table.raw.rows[row]?.[col.index]?.trim()
+    if (raw && Number(raw.replace(/,/g, '')) !== col.nums[row]) return raw
+  }
+  return formatCell(col, row)
 }
 
 export function formatDate(ms: number): string {

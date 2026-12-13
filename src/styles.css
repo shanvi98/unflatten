@@ -337,3 +337,6 @@ table.compact th, table.compact td { padding: 4px 8px; font-size: 12px; }
   .legend { max-height: calc(100% - 70px); }
 }
 @media (prefers-reduced-motion: reduce) { .stage-top, .kbd-hint, .chrome-pill { transition: none; } }
+
+.unit-select { display: block; margin-top: 4px; max-width: 100%; font-size: 12px; }
+.written { color: var(--ink-2); font-size: 0.9em; }

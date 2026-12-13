@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { parseAny, parseCsv, validateFileMeta } from './core/parse'
 import { decodeShare, type ProjectFile } from './core/project'
-import type { ColumnType, RawTable } from './core/types'
+import type { Overrides, RawTable } from './core/types'
 import { SAMPLES, type SampleDataset } from './core/samples'
 import { Importer } from './ui/Importer'
 import { Landing } from './ui/Landing'
@@ -15,7 +15,7 @@ type Stage =
       raw: RawTable
       sample: boolean
       sampleId: string | null
-      overrides: Record<string, ColumnType>
+      overrides: Overrides
       project: Pick<ProjectFile, 'world' | 'view' | 'mapping'> | null
       session: number
     }

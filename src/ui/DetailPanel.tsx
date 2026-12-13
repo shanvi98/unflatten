@@ -1,6 +1,6 @@
 import type { CityModel, Table } from '../core/types'
 import { formatCell, formatNumber } from '../core/format'
-import { colorNum } from './Tooltip'
+import { Written, colorNum } from './Tooltip'
 
 interface Props {
   model: CityModel
@@ -27,7 +27,7 @@ export function DetailPanel({ model, table, id, onClose, onFocus, onStep }: Prop
         {hl.mapped && (
           <>
             <dt>{hl.title}</dt>
-            <dd>{b.value === null ? 'missing — shown as a flat plot' : formatNumber(b.value, hl.format)}{b.negative ? '  ▼ negative' : ''}</dd>
+            <dd>{b.value === null ? 'missing — shown as a flat plot' : formatNumber(b.value, hl.format)}{b.negative ? '  ▼ negative' : ''}{b.value !== null && <Written text={b.valueText} shown={formatNumber(b.value, hl.format)} />}</dd>
           </>
         )}
         {model.color.kind !== 'none' && (

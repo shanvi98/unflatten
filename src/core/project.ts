@@ -1,5 +1,6 @@
 import { DEFAULT_MAPPING, sanitizeMapping } from './mapping'
-import type { Aggregation, ColumnType, Mapping, Table } from './types'
+import type { Aggregation, ColumnOverride, ColumnType, Mapping, Overrides, Table } from './types'
+import { isKnownUnit } from './units'
 import type { TimeMode } from './timeline'
 import { isWorld, type World } from './worlds'
 import type { ViewMode } from '../world/constants'
@@ -15,7 +16,7 @@ export interface ProjectFile {
   world: World
   view: ViewMode
   mapping: Mapping
-  overrides: Record<string, ColumnType>
+  overrides: Overrides
   time: { column: string; mode: TimeMode } | null
   source: { fileName: string; columns: string[]; rowCount: number }
 }
@@ -52,7 +53,7 @@ export function readMapping(v: unknown): Mapping | null {
   }
 }
 
-export function makeProject(table: Table, p: { world: World; view: ViewMode; mapping: Mapping; overrides: Record<string, ColumnType>; time: ProjectFile['time'] }): ProjectFile {
+export function makeProject(table: Table, p: { world: World; view: ViewMode; mapping: Mapping; overrides: Overrides; time: ProjectFile['time'] }): ProjectFile {
   return {
     app: 'unflatten',
     version: 1,
@@ -80,9 +81,12 @@ export function parseProject(text: string): ProjectResult {
   if (v.version !== 1) return { ok: false, error: `This project uses version ${String(v.version)}, which this app does not understand.` }
   const mapping = readMapping(v.mapping)
   if (!mapping) return { ok: false, error: 'The project has no usable mapping.' }
-  const overrides: Record<string, ColumnType> = {}
+  const overrides: Overrides = {}
   if (isRec(v.overrides))
-    for (const [k, t] of Object.entries(v.overrides)) if (TYPES.includes(t as ColumnType) && k.length <= 300) overrides[k] = t as ColumnType
+    for (const [k, t] of Object.entries(v.overrides)) {
+      if (k.length > 300 || typeof t !== 'string') continue
+      if (TYPES.includes(t as ColumnType) || (t.startsWith('unit:') && isKnownUnit(t.slice(5)))) overrides[k] = t as ColumnOverride
+    }
   const t = isRec(v.time) && typeof v.time.column === 'string' ? { column: v.time.column, mode: (v.time.mode === 'period' ? 'period' : 'cumulative') as TimeMode } : null
   const src = isRec(v.source) ? v.source : {}
   return {

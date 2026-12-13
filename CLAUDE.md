@@ -6,7 +6,7 @@ Source of truth: `UNFLATTEN.md`. Keep `PROGRESS.md` current (done / decisions / 
 `npm run dev` · `npm run typecheck` · `npm run lint` · `npm test` · `npm run build` (all four checks must pass).
 
 ## Architecture (smallest that works)
-- `src/core/` — pure TS, **no React/Three imports**: parse (CSV) / json → infer → profile → mapping → model (aggregation, scale, color, layout, legend, links) → filter (+ timeline). Also worlds, project (save/share), describe. Unit-tested in `pipeline.test.ts` and `phase2.test.ts`.
+- `src/core/` — pure TS, **no React/Three imports**: parse (CSV) / json → infer (number.ts, units.ts: unit-aware numbers) → profile → mapping → model (aggregation, scale, color, layout, legend, links) → filter (+ timeline). Also worlds, project (save/share), describe. Unit-tested in `pipeline.test.ts` and `phase2.test.ts`.
 - `src/world/` — R3F scene. Reads a `CityModel` only; never touches raw CSV. A world = `makeParts` (Buildings.tsx) + a theme (themes.ts).
 - `src/export/` — PNG composer and standalone HTML (viewer.js is plain browser JS, lint-ignored).
 - `src/ui/` — React panels. `App.tsx` is a 3-stage switch (landing / import / workspace).

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CityModel, Table } from '../core/types'
-import { formatCell, formatNumber } from '../core/format'
+import { displayCell, formatNumber } from '../core/format'
 import { colorNum } from './Tooltip'
 
 interface Props {
@@ -96,8 +96,8 @@ export function DataTable({ model, table, visible, selectedId, onSelect }: Props
                   {!recordMode && model.districts.length > 1 && <td>{model.districts[b.district].name}</td>}
                   {!recordMode && <td className="num">{b.rows.length.toLocaleString()}</td>}
                   {recordMode && table.columns.map((c) => (
-                    <td key={c.index} className={`${formatCell(c, b.rows[0]) === '—' ? 'empty' : ''}${c.type === 'number' ? ' num' : ''}`}>
-                      {formatCell(c, b.rows[0])}{c.name === hl.column && b.negative ? ' ▼' : ''}
+                    <td key={c.index} className={`${displayCell(table, c, b.rows[0]) === '—' ? 'empty' : ''}${c.type === 'number' ? ' num' : ''}`}>
+                      {displayCell(table, c, b.rows[0])}{c.name === hl.column && b.negative ? ' ▼' : ''}
                     </td>
                   ))}
                 </tr>

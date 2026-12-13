@@ -1,6 +1,9 @@
 /** Shared, rendering-independent types for the Unflatten data pipeline. */
 
 export type ColumnType = 'number' | 'category' | 'date' | 'text'
+/** A column-type choice, or `unit:<id>` = read as a number in that unit (`unit:none` = plain numbers). */
+export type ColumnOverride = ColumnType | `unit:${string}`
+export type Overrides = Record<string, ColumnOverride>
 
 export const LIMITS = {
   /** Largest file accepted, in bytes. */
@@ -24,6 +27,18 @@ export interface ValueFormat {
   suffix: string
 }
 
+/** The unit a numeric column was read in. Values are already normalized to it. */
+export interface ColumnUnit {
+  id: string
+  /** Short text shown in legends and after values ("min", "kg", "USD", "%"). */
+  label: string
+  family: string
+  /** True when cells written in different (compatible) units were converted to this one. */
+  converted: boolean
+  /** True when the user chose this unit instead of it being detected. */
+  override: boolean
+}
+
 export interface Column {
   index: number
   name: string
@@ -37,6 +52,10 @@ export interface Column {
   dateOrder?: 'dmy' | 'mdy' | 'ymd' | 'named'
   /** Count of non-missing cells that could not be read as this column's type. */
   unparseable: number
+  /** Number columns: the detected (or chosen) unit; null for plain numbers. */
+  unit?: ColumnUnit | null
+  /** Number columns: cells in a unit or currency that cannot be combined with the rest (left out). */
+  conflicts?: number
 }
 
 export interface Table {
@@ -112,6 +131,9 @@ export interface Building {
   district: number
   /** Raw color driver: category string, numeric, or null when missing/unmapped. */
   colorValue: string | number | null
+  /** The cell as written ("142 min", "$1,250.50"), when it differs from the plain number; single-row buildings only. */
+  valueText: string | null
+  colorText: string | null
   color: string
   /** Legend entry label this building falls under ('' when color is unmapped). */
   colorKey: string
@@ -166,6 +188,8 @@ export interface HeightLegend {
   format: ValueFormat
   ticks: { value: number; height: number }[]
   mapped: boolean
+  /** Unit the values are shown in ("min", "USD"), when the column has one. */
+  unit: string | null
 }
 
 export interface ColorLegend {
@@ -184,11 +208,13 @@ export interface ColorLegend {
   scaleNote?: string
   entries: LegendEntry[]
   missingCount: number
+  /** Unit of a numeric color column, when it has one. */
+  unit?: string | null
 }
 
 export interface Notice {
   level: 'info' | 'warn'
-  code: 'sampled' | 'links' | 'excluded-negative' | 'missing-height' | 'aggregated' | 'collapsed-categories' | 'uniform-height' | 'other-bucket'
+  code: 'sampled' | 'links' | 'excluded-negative' | 'missing-height' | 'aggregated' | 'collapsed-categories' | 'uniform-height' | 'other-bucket' | 'units'
   message: string
 }
 

@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
+import { UNIT_CHOICES } from '../core/units'
 import { buildTable } from '../core/infer'
 import { profileColumn } from '../core/profile'
-import type { ColumnType, RawTable } from '../core/types'
+import type { ColumnType, Overrides, RawTable } from '../core/types'
 import { LIMITS } from '../core/types'
 
 const TYPES: { v: ColumnType; label: string }[] = [
@@ -11,13 +12,15 @@ const TYPES: { v: ColumnType; label: string }[] = [
   { v: 'text', label: 'Text' },
 ]
 
-export function ColumnTypes({ raw, overrides, onChange }: { raw: RawTable; overrides: Record<string, ColumnType>; onChange: (o: Record<string, ColumnType>) => void }) {
+export function ColumnTypes({ raw, overrides, onChange }: { raw: RawTable; overrides: Overrides; onChange: (o: Overrides) => void }) {
   const table = buildTable(raw, overrides)
   return (
     <div className="type-grid" role="table" aria-label="Inferred column types">
       {table.columns.map((c) => {
         const p = profileColumn(c)
         const overridden = overrides[c.name] !== undefined
+        const ov = overrides[c.name]
+        const unitChoice = ov?.startsWith('unit:') ? ov.slice(5) : 'auto'
         return (
           <div className="type-row" role="row" key={c.name}>
             <div role="cell" className="type-name" title={c.name}>{c.name}</div>
@@ -34,7 +37,30 @@ export function ColumnTypes({ raw, overrides, onChange }: { raw: RawTable; overr
             </div>
             <div role="cell" className="type-meta">
               {p.missing > 0 ? `${p.missing} missing` : 'complete'}
-              {c.unparseable > 0 && <span className="warn-text"> · {c.unparseable} unreadable as {c.type}</span>}
+              {c.unit && <span> · unit {c.unit.label}{c.unit.converted ? ' (converted)' : ''}{c.unit.override ? ' (chosen)' : ''}</span>}
+              {(c.conflicts ?? 0) > 0 && <span className="warn-text"> · {c.conflicts} in a different unit, left out</span>}
+              {c.unparseable - (c.conflicts ?? 0) > 0 && <span className="warn-text"> · {c.unparseable - (c.conflicts ?? 0)} unreadable as {c.type}</span>}
+              {c.type === 'number' && (
+                <select
+                  className="unit-select"
+                  aria-label={`Unit of ${c.name}`}
+                  value={unitChoice}
+                  onChange={(e) => {
+                    const next = { ...overrides }
+                    // Choosing "auto" keeps the column a number but lets the unit be detected again.
+                    next[c.name] = e.target.value === 'auto' ? 'number' : (`unit:${e.target.value}` as const)
+                    onChange(next)
+                  }}
+                >
+                  <option value="auto">Unit: {c.unit && !c.unit.override ? `${c.unit.label} (detected)` : 'auto'}</option>
+                  <option value="none">No unit (plain numbers)</option>
+                  {UNIT_CHOICES.map((g) => (
+                    <optgroup key={g.group} label={g.group}>
+                      {g.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
         )
@@ -47,7 +73,7 @@ interface Props {
   error: string | null
   pending: { raw: RawTable; warnings: string[] } | null
   onFile: (file: File) => void
-  onBuild: (overrides: Record<string, ColumnType>) => void
+  onBuild: (overrides: Overrides) => void
   onBack: () => void
   onDemo: () => void
 }
@@ -55,7 +81,7 @@ interface Props {
 export function Importer({ error, pending, onFile, onBuild, onBack, onDemo }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
-  const [overrides, setOverrides] = useState<Record<string, ColumnType>>({})
+  const [overrides, setOverrides] = useState<Overrides>({})
   const raw = pending?.raw
   const table = raw ? buildTable(raw, overrides) : null
 

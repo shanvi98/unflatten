@@ -1,47 +1,9 @@
-import type { Column, ColumnType, RawTable, Table, ValueFormat } from './types'
+import type { Column, ColumnType, Overrides, RawTable, Table } from './types'
 
-const MISSING = new Set(['', 'na', 'n/a', 'nan', 'null', 'none', 'nil', '-', '--', '—', '?', '#n/a', 'undefined'])
+import { isMissing } from './number'
+import { resolveNumericColumn } from './units'
 
-export function isMissing(s: string | null | undefined): boolean {
-  return s == null || MISSING.has(s.trim().toLowerCase())
-}
-
-const CURRENCY = /^[\s]*([-−(]?)\s*([$₹€£¥]|Rs\.?|INR|USD|EUR)?\s*([-−]?)\s*([\d.,]+)\s*(%|[kKmMbB])?\s*(\)?)\s*$/
-
-export interface ParsedNumber {
-  value: number
-  prefix: string
-  suffix: string
-}
-
-/** Parse a human-written number. Returns null when the string is not unambiguously numeric. */
-export function parseNumber(input: string): ParsedNumber | null {
-  const m = CURRENCY.exec(input)
-  if (!m) return null
-  const [, lead, cur, mid, digits, suffixRaw, close] = m
-  if (!/\d/.test(digits)) return null
-  // Reject things like leading zeros ("007", ZIP codes, phone-like ids): keep them as text.
-  if (/^0\d/.test(digits.replace(/,/g, ''))) return null
-  let body = digits
-  if (body.includes(',')) {
-    // Accept thousands separators (1,234,567 / 12,34,567) only in valid grouping.
-    if (!/^(\d{1,3}(,\d{3})+|\d{1,2}(,\d{2})+,\d{3})(\.\d+)?$/.test(body)) return null
-    body = body.replace(/,/g, '')
-  }
-  if ((body.match(/\./g) ?? []).length > 1) return null
-  let value = Number(body)
-  if (!Number.isFinite(value)) return null
-  const negative = lead === '-' || lead === '−' || mid === '-' || mid === '−' || (lead === '(' && close === ')')
-  if (lead === '(' && close !== ')') return null
-  if (close === ')' && lead !== '(') return null
-  const suffix = suffixRaw ?? ''
-  const mult: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9 }
-  let outSuffix = ''
-  if (suffix === '%') outSuffix = '%'
-  else if (suffix) value *= mult[suffix.toLowerCase()]
-  if (negative) value = -value
-  return { value, prefix: cur && /[$₹€£¥]/.test(cur) ? cur : '', suffix: outSuffix }
-}
+export { isMissing, parseNumber, type ParsedNumber } from './number'
 
 const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ')
 
@@ -148,9 +110,8 @@ export function inferType(cells: string[]): Inference {
   const present = cells.filter((c) => !isMissing(c)).map((c) => c.trim())
   if (present.length === 0) return { type: 'text', ambiguousDates: false }
   const threshold = 0.9
-  let numeric = 0
-  for (const c of present) if (parseNumber(c)) numeric++
-  if (numeric / present.length >= threshold) return { type: 'number', ambiguousDates: false }
+  // Plain numbers, currency, percent, magnitudes and known units; mixed units/currencies count against it.
+  if (resolveNumericColumn(present).parsed / present.length >= threshold) return { type: 'number', ambiguousDates: false }
   const dates = parseDateColumn(present)
   if (dates.parsed / present.length >= threshold) return { type: 'date', ambiguousDates: dates.ambiguous }
   const distinct = new Set(present).size
@@ -160,32 +121,13 @@ export function inferType(cells: string[]): Inference {
   return { type: 'text', ambiguousDates: false }
 }
 
-function majorityFormat(cells: string[]): ValueFormat {
-  const prefixes = new Map<string, number>()
-  const suffixes = new Map<string, number>()
-  let n = 0
-  for (const c of cells) {
-    if (isMissing(c)) continue
-    const p = parseNumber(c)
-    if (!p) continue
-    n++
-    prefixes.set(p.prefix, (prefixes.get(p.prefix) ?? 0) + 1)
-    suffixes.set(p.suffix, (suffixes.get(p.suffix) ?? 0) + 1)
-  }
-  const top = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1])[0]
-  const tp = top(prefixes)
-  const ts = top(suffixes)
-  return {
-    prefix: tp && tp[1] / Math.max(n, 1) > 0.5 ? tp[0] : '',
-    suffix: ts && ts[1] / Math.max(n, 1) > 0.5 ? ts[0] : '',
-  }
-}
-
 /** Build typed columns from raw cells. `overrides` maps header → user-chosen type. */
-export function buildTable(raw: RawTable, overrides: Record<string, ColumnType> = {}): Table {
+export function buildTable(raw: RawTable, overrides: Overrides = {}): Table {
   const columns: Column[] = raw.headers.map((name, index) => {
     const cells = raw.rows.map((r) => r[index] ?? '')
-    const type = overrides[name] ?? inferType(cells).type
+    const ov = overrides[name]
+    const unitOverride = ov?.startsWith('unit:') ? ov.slice(5) : undefined
+    const type: ColumnType = unitOverride !== undefined ? 'number' : ((ov as ColumnType | undefined) ?? inferType(cells).type)
     const col: Column = {
       index,
       name,
@@ -196,16 +138,12 @@ export function buildTable(raw: RawTable, overrides: Record<string, ColumnType> 
       unparseable: 0,
     }
     if (type === 'number') {
-      col.format = majorityFormat(cells)
-      col.nums = cells.map((c) => {
-        if (isMissing(c)) return null
-        const p = parseNumber(c.trim())
-        if (!p) {
-          col.unparseable++
-          return null
-        }
-        return p.value
-      })
+      const nc = resolveNumericColumn(cells, unitOverride === 'auto' ? undefined : unitOverride)
+      col.nums = nc.values
+      col.format = nc.format
+      col.unit = nc.unit
+      col.conflicts = nc.conflicts
+      col.unparseable = nc.unparseable
     } else if (type === 'date') {
       const d = parseDateColumn(cells)
       col.nums = d.values

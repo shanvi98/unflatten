@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { COLOR_SCALE_LABELS } from '../core/colorscale'
-import type { Aggregation, CityModel, ColorScale, ColumnType, Mapping, RawTable, Table } from '../core/types'
+import type { Aggregation, CityModel, ColorScale, Mapping, Overrides, RawTable, Table } from '../core/types'
 import type { Filters } from '../core/filter'
 import { NO_FILTERS, isFiltering } from '../core/filter'
 import { profileTable } from '../core/profile'
@@ -16,13 +16,13 @@ interface Props {
   filters: Filters
   shown: number
   recommendation: Recommendation
-  overrides: Record<string, ColumnType>
+  overrides: Overrides
   timeColumn: string | null
   timeAvailable: boolean
   onTimeColumn: (c: string | null) => void
   onMapping: (m: Mapping) => void
   onFilters: (f: Filters) => void
-  onOverrides: (o: Record<string, ColumnType>) => void
+  onOverrides: (o: Overrides) => void
 }
 
 const AGGS: { v: Aggregation; label: string }[] = [

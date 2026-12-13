@@ -17,7 +17,10 @@ export function Tooltip({ model, table }: { model: CityModel; table: Table }) {
         {hl.mapped && (
           <>
             <dt>{hl.title}</dt>
-            <dd>{b.value === null ? 'missing' : formatNumber(b.value, hl.format)}{b.negative ? ' ▼ negative' : ''}</dd>
+            <dd>
+              {b.value === null ? 'missing' : formatNumber(b.value, hl.format)}{b.negative ? ' ▼ negative' : ''}
+              {b.value !== null && <Written text={b.valueText} shown={formatNumber(b.value, hl.format)} />}
+            </dd>
           </>
         )}
         {model.color.kind !== 'none' && (
@@ -26,6 +29,7 @@ export function Tooltip({ model, table }: { model: CityModel; table: Table }) {
             <dd>
               {b.symbol && <span className="sym" style={{ color: b.color }}>{b.symbol} </span>}
               {b.colorValue === null ? 'missing' : typeof b.colorValue === 'number' ? colorNum(model, b.colorValue) : b.colorValue}
+              {typeof b.colorValue === 'number' && <Written text={b.colorText} shown={colorNum(model, b.colorValue)} />}
             </dd>
           </>
         )}
@@ -45,6 +49,12 @@ export function Tooltip({ model, table }: { model: CityModel; table: Table }) {
       <div className="tooltip-hint">Click for all values · {table.fileName}</div>
     </div>
   )
+}
+
+/** The cell as the data wrote it, when that differs from the normalized value shown. */
+export function Written({ text, shown }: { text: string | null; shown: string }) {
+  if (!text || text.replace(/\s/g, '') === shown.replace(/\s/g, '')) return null
+  return <span className="written"> · as written: {text}</span>
 }
 
 export function colorNum(model: CityModel, v: number): string {
