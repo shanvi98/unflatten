@@ -71,5 +71,7 @@
 - Rooftop category markers added (post-MVP polish); verified visually at close range only, not at 5,000-building scale.
 - Deployed to Cloudflare Pages (direct upload) at https://unflatten.pages.dev on 2026-12-11. Verified in Chrome against the live URL: demo loads, WebGL canvas renders with rooftop markers, 0 console errors, 0 third-party requests. Not Git-connected: redeploy manually (see README). Free-plan limits not re-verified against Cloudflare's own docs.
 
+- Color scales (linear / logarithmic / quantile) for numeric color columns: `core/colorscale.ts`, `Mapping.colorScale` (default linear; old projects load as linear). Decisions: scale suggested from distribution shape only (p90 position on linear ramp, then skew of log values); zero/negatives use a symmetric log (disclosed in the legend); dates stay linear; legend shows the transformation note and original-value ticks; tooltips/detail already show raw values. Tested in `colorscale.test.ts` (unit + model integration). Not verified: visual check in a browser of the new legend tick row, PNG/HTML export wording.
+
 ## Blockers
 None.

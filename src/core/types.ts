@@ -66,6 +66,8 @@ export interface ColumnProfile {
 
 export type Aggregation = 'sum' | 'mean' | 'median' | 'min' | 'max' | 'count'
 export type HeightScale = 'linear' | 'sqrt'
+/** How numeric values map onto the color ramp. Dates always use linear. */
+export type ColorScale = 'linear' | 'log' | 'quantile'
 
 /** The renderer-independent description of how columns become a city. */
 export interface Mapping {
@@ -74,6 +76,8 @@ export interface Mapping {
   height: { column: string | null; aggregation: Aggregation; scale: HeightScale }
   /** Column driving color: numeric/date → gradient, category → palette. */
   color: string | null
+  /** Ramp scaling for a numeric color column (ignored for dates and categories). */
+  colorScale: ColorScale
   /** Column that clusters buildings into districts (rows stay separate buildings). */
   district: string | null
   /** If set, one building per distinct value of this column (explicit aggregation). */
@@ -167,6 +171,12 @@ export interface ColorLegend {
   isDate?: boolean
   format?: ValueFormat
   stops?: string[]
+  /** Scale applied to the ramp; min/max are always the original values. */
+  scale?: ColorScale
+  /** Labelled interior positions along the ramp (t is 0..1), original values. */
+  ticks?: { t: number; value: number }[]
+  /** Plain-language description of the transformation. */
+  scaleNote?: string
   entries: LegendEntry[]
   missingCount: number
 }

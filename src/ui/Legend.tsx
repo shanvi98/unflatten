@@ -39,7 +39,13 @@ export function Legend({ model, filters, onFilters }: Props) {
         {c.kind === 'numeric' && c.stops && (
           <>
             <div className="ramp" style={{ background: `linear-gradient(90deg, ${c.stops.join(',')})` }} role="img" aria-label={`Gradient from ${fmtC(c.min ?? 0)} to ${fmtC(c.max ?? 0)}`} />
+            {c.ticks && c.ticks.length > 0 && (
+              <div className="ramp-ticks" aria-hidden>
+                {c.ticks.map((k) => <span key={k.t} style={{ left: `${k.t * 100}%` }}>{fmtC(k.value)}</span>)}
+              </div>
+            )}
             <div className="ramp-ends"><span>{fmtC(c.min ?? 0)}</span><span>{fmtC(c.max ?? 0)}</span></div>
+            {c.scale && c.scale !== 'linear' && <p className="legend-note">{c.scaleNote}</p>}
           </>
         )}
         {c.kind === 'category' && (

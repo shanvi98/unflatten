@@ -59,6 +59,7 @@ Performance: shadows are rendered only when something in the scene changes, neve
 ## Mapping conventions
 - **Label** – building name column (default: most unique text column; else “Row N”).
 - **Height** – numeric column. Zero baseline. *Linear* (default) or *square root* (area-like; read exact values on the ruler). The tallest value sets the top of the scale; nothing is clipped, so outliers stay visible.
+- **Color scale** – for a numeric color column: *Linear*, *Logarithmic* or *Quantile*. A scale is suggested from the column's distribution alone (values crowded at the low end → log if the spread is multiplicative, otherwise quantile) and you can override it. Zero and negative values use a symmetric log; missing values stay a separate grey. The legend names the transformation and marks the original values along the ramp; tooltips always show the original value. Dates are always linear.
 - **Negative values** – *absolute* (default): height = |value| plus an inverted ▼ cap on the roof, repeated in tooltip/table/legend; or *exclude* (announced).
 - **Missing values** – never zero. Shown as hatched flat plots (or hidden, announced). A group whose values are all missing has no value.
 - **Color** – numeric/date → warm sequential gradient (min→max of what’s shown); category → up to 7 colors (6 + “Other” when there are more values), each with a glyph in legend/tooltip/table and a matching 3D rooftop marker (dome, cube, spire, diamond, star, plus, hex, ring), so color isn’t the only cue. Missing → neutral grey with a legend entry.

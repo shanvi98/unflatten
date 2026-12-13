@@ -106,7 +106,8 @@ export async function composePng({ scene, model, mapping, world, fileName, shown
     ry += lh
     g.fillStyle = fg
     const f = (v: number) => (c.isDate ? formatDate(v) : formatNumber(v, c.format, 'compact'))
-    g.fillText(`${f(c.min ?? 0)}  →  ${f(c.max ?? 0)}   (${c.title})`, x0, ry + 12 * S)
+    const sc = c.scale === 'log' ? ', log scale' : c.scale === 'quantile' ? ', quantile scale' : ''
+    g.fillText(`${f(c.min ?? 0)}  →  ${f(c.max ?? 0)}   (${c.title}${sc})`, x0, ry + 12 * S)
     ry += lh
   } else {
     g.fillText('Color not mapped', x0, ry + 12 * S)

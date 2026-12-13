@@ -1,9 +1,10 @@
 import { useMemo } from 'react'
-import type { Aggregation, CityModel, ColumnType, Mapping, RawTable, Table } from '../core/types'
+import { COLOR_SCALE_LABELS } from '../core/colorscale'
+import type { Aggregation, CityModel, ColorScale, ColumnType, Mapping, RawTable, Table } from '../core/types'
 import type { Filters } from '../core/filter'
 import { NO_FILTERS, isFiltering } from '../core/filter'
 import { profileTable } from '../core/profile'
-import type { Recommendation } from '../core/mapping'
+import { recommendScaleFor, type Recommendation } from '../core/mapping'
 import { ColumnTypes } from './Importer'
 
 interface Props {
@@ -52,6 +53,8 @@ export function MappingPanel({ table, raw, mapping, model, filters, shown, recom
   const grouping = table.columns.filter((c) => profiles[c.index].distinct > 1 && profiles[c.index].distinct <= 2000 && (c.type !== 'number' || profiles[c.index].distinct <= 60))
   const dateCols = table.columns.filter((c) => c.type === 'date')
   const aggregated = mapping.aggregateBy !== null
+  const colorIsNumber = table.columns.find((c) => c.name === mapping.color)?.type === 'number'
+  const colorRec = useMemo(() => recommendScaleFor(table, mapping.color), [table, mapping.color])
   const filtering = isFiltering(filters)
 
   return (
@@ -125,11 +128,19 @@ export function MappingPanel({ table, raw, mapping, model, filters, shown, recom
         )}
 
         <Field label="Color" help="Numbers and dates → gradient. Categories → palette plus a symbol.">
-          <select value={mapping.color ?? ''} onChange={(e) => set({ color: e.target.value || null })}>
+          <select value={mapping.color ?? ''} onChange={(e) => set({ color: e.target.value || null, colorScale: recommendScaleFor(table, e.target.value || null).scale })}>
             <option value="">None</option>
             {colorable.map((c) => <option key={c.name} value={c.name}>{colName(c.name, c.type)}</option>)}
           </select>
         </Field>
+
+        {colorIsNumber && (
+          <Field label="Color scale" help={colorRec.scale === mapping.colorScale ? `Suggested: ${colorRec.reason}.` : `Suggested: ${COLOR_SCALE_LABELS[colorRec.scale]} — ${colorRec.reason}.`}>
+            <select value={mapping.colorScale} onChange={(e) => set({ colorScale: e.target.value as ColorScale })}>
+              {(['linear', 'log', 'quantile'] as const).map((k) => <option key={k} value={k}>{COLOR_SCALE_LABELS[k]}{k === colorRec.scale ? ' (suggested)' : ''}</option>)}
+            </select>
+          </Field>
+        )}
 
         <Field label="Districts" help="Clusters buildings by a column's value. Position only — not a relationship.">
           <select value={mapping.district ?? ''} onChange={(e) => set({ district: e.target.value || null })}>

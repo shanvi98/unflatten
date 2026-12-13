@@ -1,6 +1,7 @@
 import { columnByName } from './infer'
 import { formatDate, formatNumber, niceTicks } from './format'
 import { sampleIndices } from './rng'
+import { makeColorScaler, type ColorScaler } from './colorscale'
 import {
   LIMITS,
   type Aggregation,
@@ -224,6 +225,7 @@ export function buildCityModel(table: Table, mapping: Mapping, options: ModelOpt
   let cMin: number | undefined
   let cMax: number | undefined
   let colorMissing = 0
+  let scaler: ColorScaler | undefined
   const colorOfUnit = new Map<number, { color: string; key: string; symbol: string }>()
 
   if (colorCol && colorNumeric) {
@@ -231,13 +233,13 @@ export function buildCityModel(table: Table, mapping: Mapping, options: ModelOpt
     const vals = units.map((u) => u.colorRaw).filter((v): v is number => typeof v === 'number')
     cMin = vals.length ? Math.min(...vals) : 0
     cMax = vals.length ? Math.max(...vals) : 1
+    scaler = makeColorScaler(vals, colorCol.type === 'date' ? 'linear' : mapping.colorScale ?? 'linear')
     units.forEach((u, i) => {
       if (typeof u.colorRaw !== 'number') {
         colorMissing++
         colorOfUnit.set(i, { color: MISSING, key: 'no value', symbol: MISSING_SYMBOL })
       } else {
-        const t = cMax === cMin ? 0.5 : (u.colorRaw - cMin!) / (cMax! - cMin!)
-        colorOfUnit.set(i, { color: rampColor(t, STOPS), key: '', symbol: '' })
+        colorOfUnit.set(i, { color: rampColor(scaler!.t(u.colorRaw), STOPS), key: '', symbol: '' })
       }
     })
   } else if (colorCol) {
@@ -423,6 +425,7 @@ export function buildCityModel(table: Table, mapping: Mapping, options: ModelOpt
     explanations.push(
       `Lines are your relationship data: each runs from the “${mapping.link.source}” building to the “${mapping.link.target}” building, with ${linkInfo.isCount ? 'thickness showing the number of rows' : `thickness showing the sum of “${linkInfo.title}”`}. Only links whose both ends are drawn are shown.`,
     )
+  if (scaler && scaler.scale !== 'linear') explanations.push(`Color scale — ${scaler.note} Hover a building for its original value.`)
   explanations.push('Ground, aisles and district pads are decorative; positions carry no meaning beyond grouping.')
 
   const colorLegend = {
@@ -433,6 +436,9 @@ export function buildCityModel(table: Table, mapping: Mapping, options: ModelOpt
     isDate: colorCol?.type === 'date',
     format: colorCol?.format,
     stops: colorKind === 'numeric' ? STOPS : undefined,
+    scale: scaler?.scale,
+    ticks: scaler?.ticks,
+    scaleNote: scaler?.note,
     entries: colorEntries,
     missingCount: colorMissing,
   }

@@ -42,6 +42,7 @@ export function readMapping(v: unknown): Mapping | null {
       scale: h.scale === 'sqrt' ? 'sqrt' : 'linear',
     },
     color: strOrNull(v.color),
+    colorScale: v.colorScale === 'log' || v.colorScale === 'quantile' ? v.colorScale : 'linear',
     district: strOrNull(v.district),
     aggregateBy: strOrNull(v.aggregateBy),
     negatives: v.negatives === 'exclude' ? 'exclude' : 'absolute',

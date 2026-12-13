@@ -68,7 +68,7 @@ export function buildStandaloneHtml({ model, mapping, world, fileName, visible }
     c.kind === 'category'
       ? `<ul class="sw">${c.entries.map((e) => `<li><i style="background:${esc(e.color)}"></i><b>${esc(e.symbol)}</b> ${esc(e.label)} <span>${e.count.toLocaleString()}</span></li>`).join('')}${c.missingCount ? `<li><i class="miss"></i><b>·</b> no value <span>${c.missingCount.toLocaleString()}</span></li>` : ''}</ul>`
       : c.kind === 'numeric' && c.stops
-        ? `<div class="ramp" style="background:linear-gradient(90deg,${c.stops.map(esc).join(',')})"></div><div class="rl"><span>${esc(c.isDate ? formatDate(c.min ?? 0) : formatNumber(c.min ?? 0, c.format, 'compact'))}</span><span>${esc(c.isDate ? formatDate(c.max ?? 0) : formatNumber(c.max ?? 0, c.format, 'compact'))}</span></div>`
+        ? `<div class="ramp" style="background:linear-gradient(90deg,${c.stops.map(esc).join(',')})"></div><div class="rl"><span>${esc(c.isDate ? formatDate(c.min ?? 0) : formatNumber(c.min ?? 0, c.format, 'compact'))}</span><span>${esc(c.isDate ? formatDate(c.max ?? 0) : formatNumber(c.max ?? 0, c.format, 'compact'))}</span></div>${c.scale && c.scale !== 'linear' ? `<p class="mute">${esc(c.scaleNote ?? '')}${c.ticks?.length ? ` Marks: ${esc(c.ticks.map((k) => (c.isDate ? formatDate(k.value) : formatNumber(k.value, c.format, 'compact'))).join(' · '))}.` : ''}</p>` : ''}`
         : '<p class="mute">Color is not mapped.</p>'
 
   const ticks = model.height.mapped ? model.height.ticks.map((t) => esc(formatNumber(t.value, model.height.format, 'compact'))).join(' · ') : ''

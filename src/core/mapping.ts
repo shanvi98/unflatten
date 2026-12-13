@@ -1,10 +1,12 @@
-import type { ColumnProfile, Mapping, Table } from './types'
+import type { ColorScale, ColumnProfile, Mapping, Table } from './types'
 import { profileTable } from './profile'
+import { recommendColorScale } from './colorscale'
 
 export const DEFAULT_MAPPING: Mapping = {
   label: null,
   height: { column: null, aggregation: 'sum', scale: 'linear' },
   color: null,
+  colorScale: 'linear',
   district: null,
   aggregateBy: null,
   negatives: 'absolute',
@@ -16,6 +18,13 @@ export interface Recommendation {
   mapping: Mapping
   /** One short, factual sentence per choice (based only on profiling). */
   reasons: string[]
+}
+
+/** Recommended ramp scale for a column; dates and non-numeric columns stay linear. */
+export function recommendScaleFor(table: Table, name: string | null): { scale: ColorScale; reason: string } {
+  const col = table.columns.find((c) => c.name === name)
+  if (!col || col.type !== 'number') return { scale: 'linear', reason: '' }
+  return recommendColorScale(col.nums.filter((v): v is number => v !== null))
 }
 
 /** Deterministic, profile-only recommendation. Never infers domain meaning from names. */
@@ -70,7 +79,10 @@ export function recommendMapping(table: Table): Recommendation {
     const other = heightCand.find((p) => p.name !== mapping.height.column)
     if (other) {
       mapping.color = other.name
+      const rec = recommendScaleFor(table, other.name)
+      mapping.colorScale = rec.scale
       reasons.push(`Color “${other.name}”: a second numeric column, shown as a gradient.`)
+      if (rec.scale !== 'linear') reasons.push(`Color scale ${rec.scale === 'log' ? 'logarithmic' : 'quantile'}: ${rec.reason}.`)
     } else if (cats[0] && cats[0].distinct <= 8) {
       mapping.color = cats[0].name
       reasons.push(`Color “${cats[0].name}” (same as districts).`)
@@ -91,6 +103,7 @@ export function sanitizeMapping(table: Table, m: Mapping): Mapping {
     label: has(m.label),
     height: { ...m.height, column: has(m.height.column, ['number']) },
     color: has(m.color, ['number', 'date', 'category']),
+    colorScale: m.colorScale === 'log' || m.colorScale === 'quantile' ? m.colorScale : 'linear',
     district: has(m.district, ['category', 'text', 'date', 'number']),
     aggregateBy: has(m.aggregateBy),
     // Each end is kept if it exists; the model draws links only when both are set.
